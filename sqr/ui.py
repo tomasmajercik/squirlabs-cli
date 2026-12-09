@@ -27,9 +27,12 @@ def fail(message: str, hint: str | None = None) -> NoReturn:
     raise typer.Exit(1)
 
 
-def ok(message: str) -> None:
-    """A confirmation line, e.g. ok("Stashed. Task #12 is in todo.")."""
-    console.print(f"[green]✓[/green] {message}")
+def ok(message: str, *, soft_wrap: bool = False) -> None:
+    """A confirmation line, e.g. ok("Stashed. Task #12 is in todo.").
+
+    `soft_wrap=True` keeps paths, URLs and commands in one piece (the terminal wraps instead).
+    """
+    console.print(f"[green]✓[/green] {message}", soft_wrap=soft_wrap)
 
 
 def env_pill() -> Text | None:

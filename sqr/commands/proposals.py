@@ -1,6 +1,5 @@
 """`sqr propose`, `sqr review`, `sqr web`."""
 
-import os
 import sys
 import webbrowser
 from pathlib import Path
@@ -9,7 +8,7 @@ from typing import Annotated, Any
 import typer
 from rich.text import Text
 
-from sqr import api, checkin_view
+from sqr import api, checkin_view, config
 from sqr.project import InvalidLink, linked_slug, resolve_slug
 from sqr.ui import console, fail, ok
 
@@ -31,8 +30,8 @@ review_app = typer.Typer(
     no_args_is_help=False,
 )
 
-CONSOLE_URL_ENV = "SQR_CONSOLE_URL"
-DEFAULT_CONSOLE_URL = "http://localhost:5173"
+CONSOLE_URL_ENV = config.CONSOLE_URL_ENV
+DEFAULT_CONSOLE_URL = config.DEFAULT_CONSOLE_URL
 
 
 def _post(
@@ -168,9 +167,9 @@ def web(
             chosen = linked_slug()
         except InvalidLink:
             resolve_slug(None)  # exits with the "Invalid .sqr" message
-    base = (os.environ.get(CONSOLE_URL_ENV) or DEFAULT_CONSOLE_URL).rstrip("/")
+    base = config.console_url()
     url = f"{base}/p/{chosen}/board" if chosen else base
-    console.print(url, markup=False)
+    console.print(url, markup=False, soft_wrap=True)
     webbrowser.open(url)
 
 

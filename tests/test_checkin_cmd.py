@@ -16,6 +16,13 @@ from tests.conftest import AGENT_TOKEN, API_URL, OWNER_TOKEN
 
 pytestmark = pytest.mark.usefixtures("logged_in")
 
+
+@pytest.fixture(autouse=True)
+def _terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The interactive tests drive the prompts from a pipe; pretend it is a terminal."""
+    monkeypatch.setattr(checkin_cmd, "has_terminal", lambda: True)
+
+
 Run = Callable[..., Result]
 NOW = "2026-12-08T10:00:00Z"
 
@@ -246,3 +253,73 @@ def test_read_only_without_owner_token(respx_mock: respx.MockRouter, run: Run) -
     assert "Read-only" in r.stdout and "sqr login" in r.stdout
     assert get.calls.last.request.headers["Authorization"] == f"Bearer {AGENT_TOKEN}"
     assert complete.call_count == 0
+
+
+def test_no_terminal_prints_view_exits_zero_and_does_not_complete(
+    respx_mock: respx.MockRouter, run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(checkin_cmd, "has_terminal", lambda: False)
+    mock_get(respx_mock, checkin_data())
+    complete = mock_complete(respx_mock)
+    r = run("checkin", "maths")
+    assert r.exit_code == 0, r.stderr
+    assert "Aborted" not in r.stdout + r.stderr
+    assert "HEADING TO" in r.stdout and "--md" in r.stdout
+    assert complete.call_count == 0
+
+
+def test_next_step_in_decision_is_not_offered_as_go(respx_mock: respx.MockRouter, run: Run) -> None:
+    data = checkin_data(next_step={"title": "Exercise 3.14", "why": "w", "task_id": 14})
+    data["proposals"] = []
+    mock_get(respx_mock, data)
+    complete = mock_complete(respx_mock)
+    patch = respx_mock.patch(f"{API_URL}/tasks/14")
+    # skip the answer; Enter must not start #14; then quit
+    r = run("checkin", "maths", input="\n\nq\n")
+    assert r.exit_code == 0, r.stderr
+    assert "answer the question first" in r.stdout
+    assert "[Enter] go" not in r.stdout
+    assert patch.call_count == 0
+    assert complete.call_count == 1
+
+
+def test_next_step_unblocked_after_answering(respx_mock: respx.MockRouter, run: Run) -> None:
+    data = checkin_data(next_step={"title": "Exercise 3.14", "why": "w", "task_id": 14})
+    data["proposals"] = []
+    mock_get(respx_mock, data)
+    mock_complete(respx_mock)
+    respx_mock.post(f"{API_URL}/tasks/14/answer").mock(
+        return_value=httpx.Response(200, json=task(14, "x"))
+    )
+    patch = respx_mock.patch(f"{API_URL}/tasks/14").mock(
+        return_value=httpx.Response(200, json=task(14, "x", column="in_progress"))
+    )
+    r = run("checkin", "maths", input="Lecture\n\n")
+    assert r.exit_code == 0, r.stderr
+    assert "[Enter] go" in r.stdout
+    assert patch.call_count == 1
+
+
+def test_md_notes_blocked_next_step(respx_mock: respx.MockRouter, run: Run) -> None:
+    mock_get(respx_mock, checkin_data(next_step={"title": "Exercise 3.14", "task_id": 14}))
+    mock_complete(respx_mock)
+    r = run("checkin", "maths", "--md")
+    assert "answer the question on #14 first" in r.stdout
+
+
+def test_md_no_note_when_next_step_is_not_a_question(
+    respx_mock: respx.MockRouter, run: Run
+) -> None:
+    mock_get(respx_mock, checkin_data())
+    mock_complete(respx_mock)
+    assert "answer the question on" not in run("checkin", "maths", "--md").stdout
+
+
+def test_last_time_skips_markdown_heading(respx_mock: respx.MockRouter, run: Run) -> None:
+    ready = session(summary_md="## Done\n\nFinished 3.10 to 3.13.\n\n## Next\nMore.")
+    mock_get(respx_mock, checkin_data(last_session=ready, last_ready_session=ready))
+    mock_complete(respx_mock)
+    md = run("checkin", "maths", "--md").stdout
+    assert "Summary: Finished 3.10 to 3.13." in md and "## Done" not in md
+    screen = run("checkin", "maths", input="\n\n\nq\n").stdout
+    assert "Finished 3.10 to 3.13." in screen and "## Done" not in screen

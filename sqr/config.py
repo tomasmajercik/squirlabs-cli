@@ -17,6 +17,14 @@ import tomli_w
 
 from sqr.constants import DEFAULT_API_URL, DEFAULT_ENV
 
+CONSOLE_URL_ENV = "SQR_CONSOLE_URL"
+DEFAULT_CONSOLE_URL = "http://localhost:5173"
+
+
+def console_url() -> str:
+    """Base URL of the web console (SQR_CONSOLE_URL or the default), no trailing slash."""
+    return (os.environ.get(CONSOLE_URL_ENV) or DEFAULT_CONSOLE_URL).rstrip("/")
+
 
 def config_dir() -> Path:
     base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")

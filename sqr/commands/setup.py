@@ -174,6 +174,9 @@ def init(
 
     link.write_text(f'project = "{existing["slug"]}"\n', encoding="utf-8")
     ok(f"Linked this folder to '{existing['slug']}'.")
+    console.print(
+        f"Goals: {config.console_url()}/p/{existing['slug']}/goals", markup=False, soft_wrap=True
+    )
     if not (existing.get("top_goal_md") or "").strip():
         console.print("[dim]Set the top goal: sqr --as-me goal --edit[/dim]")
 

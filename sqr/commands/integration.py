@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+from rich.markup import escape
 
 from sqr import api, install, paths
 from sqr.project import resolve_slug
@@ -56,15 +57,20 @@ def install_cmd(
     except install.InstallError as e:
         fail(str(e))
     if result.backup:
-        console.print(f"[dim]Backed up settings to {_tilde(result.backup)}[/dim]")
+        console.print(
+            f"[dim]Backed up settings to {escape(_tilde(result.backup))}[/dim]", soft_wrap=True
+        )
     if result.changed:
-        ok(f"Hooks tucked into {_tilde(install.settings_path())}.")
+        ok(f"Hooks tucked into {escape(_tilde(install.settings_path()))}.", soft_wrap=True)
     else:
         ok("Hooks were already in place.")
     for path in result.written:
-        ok(f"Slash command stashed: {_tilde(path)}")
+        ok(f"Slash command stashed: {escape(_tilde(path))}", soft_wrap=True)
     for path in result.skipped:
-        console.print(f"[yellow]![/yellow] Left {_tilde(path)} alone: it is not managed by sqr.")
+        console.print(
+            f"[yellow]![/yellow] Left {escape(_tilde(path))} alone: it is not managed by sqr.",
+            soft_wrap=True,
+        )
 
 
 def uninstall_cmd() -> None:
@@ -74,11 +80,18 @@ def uninstall_cmd() -> None:
     except install.InstallError as e:
         fail(str(e))
     if result.backup:
-        console.print(f"[dim]Backed up settings to {_tilde(result.backup)}[/dim]")
+        console.print(
+            f"[dim]Backed up settings to {escape(_tilde(result.backup))}[/dim]", soft_wrap=True
+        )
     if result.changed or result.removed:
         ok("Acorns returned. sqr hooks and slash commands removed.")
     else:
         ok("Nothing to remove.")
+    for path in result.skipped:
+        console.print(
+            f"[yellow]![/yellow] Kept {escape(_tilde(path))}: it was edited since sqr wrote it.",
+            soft_wrap=True,
+        )
 
 
 def register(app: typer.Typer) -> None:

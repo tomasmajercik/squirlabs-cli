@@ -176,3 +176,23 @@ def test_init_force_overwrites(
     result = run("init", "--space", "School", "--project", "maths", "--force")
     assert result.exit_code == 0, result.stderr
     assert tomllib.loads((home / ".sqr").read_text()) == {"project": "maths"}
+
+
+@pytest.mark.usefixtures("logged_in")
+def test_init_prints_goals_url(
+    run: Run, respx_mock: respx.MockRouter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    respx_mock.get(f"{API_URL}/spaces").mock(
+        return_value=httpx.Response(200, json=[{"id": 4, "name": "School"}])
+    )
+    respx_mock.get(f"{API_URL}/projects", params={"space_id": "4"}).mock(
+        return_value=httpx.Response(200, json=[{"id": 1, "slug": "maths", "name": "Maths"}])
+    )
+    monkeypatch.delenv("SQR_CONSOLE_URL", raising=False)
+    r = run("init", "--space", "School", "--project", "maths")
+    assert r.exit_code == 0, r.stderr
+    assert "http://localhost:5173/p/maths/goals" in r.stdout
+    (Path.cwd() / ".sqr").unlink()
+    monkeypatch.setenv("SQR_CONSOLE_URL", "https://console.example/")
+    r = run("init", "--space", "School", "--project", "maths")
+    assert "https://console.example/p/maths/goals" in r.stdout

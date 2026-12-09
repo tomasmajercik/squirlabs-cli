@@ -20,8 +20,11 @@ def progress_bar(done: int, total: int, width: int = BAR_WIDTH) -> str:
 
 
 def clip_sentences(text: str | None, n: int = 3) -> str:
-    """At most `n` sentences, whitespace collapsed."""
-    flat = " ".join((text or "").split())
+    """At most `n` sentences, whitespace collapsed; Markdown heading lines are dropped."""
+    body = "\n".join(
+        line for line in (text or "").splitlines() if not re.match(r"\s*#{1,6}(\s|$)", line)
+    )
+    flat = " ".join(body.split())
     parts = re.split(r"(?<=[.!?])\s+", flat)
     return " ".join(parts[:n])
 
@@ -85,6 +88,15 @@ def proposal_block(p: dict[str, Any], old_goal: str) -> RenderableType:
     return Group(head, Padding(goal_diff(old_goal, new), (0, 0, 0, 4)))
 
 
+def blocked_by_question(data: dict[str, Any]) -> int | None:
+    """The next step's task id when that task sits in `decision` (it waits for an answer)."""
+    nxt = data.get("next_step")
+    tid = nxt.get("task_id") if nxt else None
+    if tid is not None and any(q["id"] == tid for q in data.get("questions", [])):
+        return int(tid)
+    return None
+
+
 def render_screen(data: dict[str, Any]) -> list[RenderableType]:
     """The six sections of SPEC 6.2 (without the header and the action prompt)."""
     out: list[RenderableType] = []
@@ -96,7 +108,14 @@ def render_screen(data: dict[str, Any]) -> list[RenderableType]:
         )
         if last.get("note"):
             out.append(Text(f'  Your note: "{last["note"]}"'))
-        out.append(Text("  Retry the check-out: sqr checkout --retry", style="red"))
+        out.append(
+            Text(
+                "  Retry the check-out: sqr checkout --retry",
+                style="red",
+                no_wrap=True,
+                overflow="ignore",
+            )
+        )
     elif ready is not None:
         out.append(Text(f"LAST TIME ({last_time_header(ready)})", style="bold"))
         summary = clip_sentences(ready.get("summary_md"))
@@ -154,6 +173,13 @@ def render_screen(data: dict[str, Any]) -> list[RenderableType]:
         out.append(Text(f"NEXT  {nxt['title']}", style="bold"))
         if nxt.get("why"):
             out.append(Text(f"      why: {nxt['why']}"))
+        blocked = blocked_by_question(data)
+        if blocked is not None:
+            out.append(
+                Text(
+                    f"      answer the question first (#{blocked} in Questions above)", style="red"
+                )
+            )
     else:
         out.append(Text("NEXT  no suggestion yet. Type your own with [t].", style="dim"))
     out.append(Text(""))
@@ -232,6 +258,9 @@ def render_md(data: dict[str, Any], slug: str) -> str:
         lines.append(f"- {nxt['title']}{tid}")
         if nxt.get("why"):
             lines.append(f"- why: {nxt['why']}")
+        blocked = blocked_by_question(data)
+        if blocked is not None:
+            lines.append(f"- note: answer the question on #{blocked} first (see Questions)")
     else:
         lines.append("- No suggestion yet.")
     for alt in data.get("alternatives", [])[:2]:

@@ -96,12 +96,27 @@ def _backup(path: Path) -> Path:
     return dest
 
 
+def _detect_indent(text: str) -> int | str:
+    """The indent of the user's file (first indented line), 2 spaces when it can't be told."""
+    for line in text.splitlines():
+        stripped = line.lstrip(" \t")
+        if stripped and stripped != line:
+            lead = line[: len(line) - len(stripped)]
+            return "\t" if lead.startswith("\t") else len(lead)
+    return 2
+
+
 def _save(settings: dict[str, Any], existed: bool, result: Result) -> None:
     path = settings_path()
+    indent: int | str = 2
     if existed:
+        indent = _detect_indent(path.read_text(encoding="utf-8"))
         result.backup = _backup(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(settings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    # No sort_keys: the user's key order stays as it was.
+    path.write_text(
+        json.dumps(settings, indent=indent, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
     result.changed = True
 
 
@@ -196,7 +211,11 @@ def uninstall() -> Result:
         _save(settings, True, result)
     for name in COMMAND_NAMES:
         target = paths.claude_dir() / "commands" / f"{name}.md"
-        if target.exists() and _is_ours(target):
-            target.unlink()
-            result.removed.append(target)
+        if not (target.exists() and _is_ours(target)):
+            continue
+        if target.read_text(encoding="utf-8") != _template(name):
+            result.skipped.append(target)  # the user edited it: keep it
+            continue
+        target.unlink()
+        result.removed.append(target)
     return result

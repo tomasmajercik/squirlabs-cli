@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import typer
+from rich.markup import escape
 
 from sqr import api, checkout, paths, project
 from sqr.ui import console, fail, ok
@@ -30,7 +31,7 @@ def _job(slug: str, session_id: int, note: str, sid: str | None, cwd: Path, root
 def _start(session_id: int, root: Path) -> None:
     log = checkout.spawn_worker(session_id, checkout.active_env(), root)
     ok("Stashed. Squirreling it away in the background.")
-    console.print(f"  [dim]session #{session_id} · log: {log}[/dim]")
+    console.print(f"  [dim]session #{session_id} · log: {escape(str(log))}[/dim]", soft_wrap=True)
 
 
 def checkout_cmd(

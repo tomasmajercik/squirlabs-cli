@@ -128,3 +128,36 @@ def test_uninstall_keeps_user_hook_sharing_our_group(run: Run) -> None:
     assert load()["hooks"]["SessionEnd"][0]["hooks"] == [
         {"type": "command", "command": "echo mine"}
     ]
+
+
+def test_uninstall_keeps_edited_managed_command(run: Run) -> None:
+    assert run("install").exit_code == 0
+    edited = paths.claude_dir() / "commands" / "checkin.md"
+    edited.write_text(edited.read_text() + "\nmy extra line\n")
+    r = run("uninstall")
+    assert r.exit_code == 0, r.stderr
+    assert edited.exists() and "my extra line" in edited.read_text()
+    assert "Kept" in r.stdout and "edited" in r.stdout
+    assert not (paths.claude_dir() / "commands" / "checkout.md").exists()
+
+
+def test_uninstall_keeps_user_formatting(run: Run) -> None:
+    text = '{\n    "zeta": 1,\n    "alpha": {"b": 2},\n    "hooks": {}\n}\n'
+    settings_file().parent.mkdir(parents=True)
+    settings_file().write_text(text)
+    assert run("install").exit_code == 0
+    data = load()
+    assert list(data) == ["zeta", "alpha", "hooks"]
+    assert settings_file().read_text().startswith('{\n    "zeta": 1,\n    "alpha": {')
+    assert run("uninstall").exit_code == 0
+    assert list(load()) == ["zeta", "alpha"]
+    assert settings_file().read_text().startswith('{\n    "zeta": 1,\n')
+
+
+def test_uninstall_without_changes_does_not_rewrite(run: Run) -> None:
+    text = '{"b":1,   "a":2}'
+    settings_file().parent.mkdir(parents=True)
+    settings_file().write_text(text)
+    assert run("uninstall").exit_code == 0
+    assert settings_file().read_text() == text
+    assert not backups()

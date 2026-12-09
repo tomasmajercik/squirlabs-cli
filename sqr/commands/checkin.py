@@ -40,6 +40,11 @@ def getchar() -> str:
         termios.tcsetattr(fd, termios.TCSADRAIN, old)
 
 
+def has_terminal() -> bool:
+    """True when stdin is a terminal (tests replace this to drive the prompts from a pipe)."""
+    return sys.stdin.isatty()
+
+
 def read_key(prompt: str) -> str:
     """One key on a terminal, one line otherwise. Returns lower-case; Enter gives "enter"."""
     console.print(prompt, end=" ", markup=False)
@@ -83,7 +88,7 @@ def _finish(owner: api.Api | None, slug: str, *, quiet: bool = False) -> None:
 
 
 def _ask_questions(owner: api.Api, data: dict[str, Any]) -> None:
-    for q in data.get("questions", []):
+    for q in list(data.get("questions", [])):
         console.print()
         console.print(Text(f"#{q['id']}  {q['title']}", style="bold"))
         console.print(Text(f"  {(q.get('question_md') or '').strip()}"))
@@ -93,6 +98,7 @@ def _ask_questions(owner: api.Api, data: dict[str, Any]) -> None:
             continue
         owner.post(f"/tasks/{q['id']}/answer", {"answer": answer.strip()})
         ok(f"Answer tucked into #{q['id']}.")
+        data["questions"].remove(q)  # answered: no longer blocks the next step
 
 
 def _review_proposals(owner: api.Api, data: dict[str, Any]) -> None:
@@ -163,11 +169,21 @@ def _type_own(owner: api.Api, slug: str, data: dict[str, Any]) -> bool:
 def _actions(owner: api.Api, slug: str, data: dict[str, Any]) -> bool:
     """The action prompt. Returns True when `claude` should be opened."""
     nxt = data.get("next_step")
+    blocked = checkin_view.blocked_by_question(data)
     while True:
         console.print()
-        key = read_key(
-            "[Enter] go  [o] other options  [t] type my own  [u] undo  [c] go + claude  [q] quit"
-        )
+        if blocked is not None:
+            console.print(
+                f"[dim]Answer the question on #{blocked} first; it is in Questions above.[/dim]"
+            )
+            key = read_key("[o] other options  [t] type my own  [u] undo  [q] quit")
+            if key in ("enter", "c"):
+                continue
+        else:
+            key = read_key(
+                "[Enter] go  [o] other options  [t] type my own  [u] undo  [c] go + claude"
+                "  [q] quit"
+            )
         if key in ("enter", "c"):
             if nxt and nxt.get("task_id"):
                 _start_task(owner, nxt["task_id"])
@@ -205,6 +221,11 @@ def checkin(
     header(f"{data['project']['name']} · {data['space']['name']}")
     for item in checkin_view.render_screen(data):
         console.print(item)
+    if not has_terminal():
+        # DECISION: no terminal means no one to answer. Print the view, exit 0, and do NOT mark
+        # the check-in done (decision 12: only --md and a finished interactive check-in do).
+        console.print("[dim]Not a terminal: use `sqr checkin --md` for non-interactive use.[/dim]")
+        return
     if owner is None:
         console.print(
             "[dim]Read-only: no owner token stored. Run `sqr login` to answer and act.[/dim]"
