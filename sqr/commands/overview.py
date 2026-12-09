@@ -1,0 +1,66 @@
+"""The bare `sqr` screen (SPEC 6.7 mock-up)."""
+
+from datetime import UTC, datetime
+from typing import Any
+
+from rich.markup import escape
+
+from sqr import api
+from sqr.commands._s4util import plural
+from sqr.constants import APP_NAME
+from sqr.ui import console, header
+
+
+def relative_time(when: str | None, now: datetime | None = None) -> str:
+    if not when:
+        return "—"
+    moment = datetime.fromisoformat(when)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    now = now or datetime.now(UTC)
+    days = (now.astimezone(UTC).date() - moment.astimezone(UTC).date()).days
+    if days <= 0:
+        return "today"
+    if days == 1:
+        return "yesterday"
+    if days < 14:
+        return f"{days} days ago"
+    return f"{days // 7} weeks ago"
+
+
+def _row_cells(p: dict[str, Any]) -> list[str]:
+    sub = p.get("active_subgoal")
+    title = sub["title"] if sub else "—"
+    progress = f"{sub['tasks_done']}/{sub['tasks_total']}" if sub else ""
+    session = p.get("last_session")
+    when = relative_time((session.get("ended_at") or session["created_at"]) if session else None)
+    extras = []
+    if p.get("decision_count"):
+        extras.append(plural(p["decision_count"], "question"))
+    if p.get("pending_proposals"):
+        extras.append(plural(p["pending_proposals"], "proposal"))
+    tail = "".join(f" · {e}" for e in extras)
+    return [p["slug"], title, progress, f"{when}{tail}"]
+
+
+def show_overview() -> None:
+    data = api.client().get("/overview")
+    t = data["totals"]
+    header(
+        f"{APP_NAME} · {plural(t['spaces'], 'space')} · {plural(t['projects'], 'project')}"
+        f" · {plural(t['questions'], 'question')} waiting"
+    )
+    rows = [_row_cells(p) for s in data["spaces"] for p in s["projects"]]
+    widths = [max((len(r[i]) for r in rows), default=0) for i in range(3)]
+    for space in data["spaces"]:
+        console.print(f"[bold]{escape(space['name'].upper())}[/bold]")
+        if not space["projects"]:
+            console.print("  [dim]no projects yet[/dim]")
+        for p in space["projects"]:
+            slug, title, progress, tail = _row_cells(p)
+            console.print(
+                f"  {slug:<{widths[0]}}  {title:<{widths[1]}}  {progress:<{widths[2]}}  · {tail}",
+                markup=False,
+            )
+    console.print()
+    console.print("[dim]sqr checkin <project> to dig in[/dim]")
