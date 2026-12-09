@@ -4,7 +4,20 @@ from typing import Annotated
 
 import typer
 
-from sqr.commands import board, goals, overview, questions, setup, spaces, tasks, undo
+from sqr.commands import (
+    board,
+    checkin,
+    goals,
+    integration,
+    loop,
+    overview,
+    proposals,
+    questions,
+    setup,
+    spaces,
+    tasks,
+    undo,
+)
 from sqr.state import state
 
 app = typer.Typer(
@@ -32,7 +45,19 @@ def main(
         overview.show_overview()
 
 
-for _module in (setup, spaces, goals, tasks, questions, board, undo):
+for _module in (
+    setup,
+    spaces,
+    goals,
+    tasks,
+    questions,
+    board,
+    undo,
+    proposals,  # propose, review, web (worker B)
+    checkin,  # checkin (worker B)
+    integration,  # context, hook, install, uninstall (worker A)
+    loop,  # checkout, _checkout-worker, handoff (worker C)
+):
     _module.register(app)
 
 

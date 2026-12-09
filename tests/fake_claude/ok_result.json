@@ -1,0 +1,13 @@
+{
+  "summary": "Finished exercises 3.10 to 3.13. Exercise 3.14 is still unsolved.",
+  "next_step": {"title": "Re-read example 3.6, then redo 3.14", "why": "It unblocks the sub-goal.", "task_id": 1},
+  "task_changes": [
+    {"op": "add", "title": "Re-read example 3.6", "column": "todo", "subgoal_id": 1, "notes": "Needed for 3.14"},
+    {"op": "move", "task_id": 1, "column": "done"},
+    {"op": "edit", "task_id": 2, "notes": "Use the lecture method"},
+    {"op": "move", "task_id": 3, "column": "decision"},
+    {"op": "move", "task_id": 999, "column": "todo"}
+  ],
+  "questions": [{"task_id": 2, "question": "Textbook method or lecture method?"}],
+  "proposals": [{"kind": "complete_subgoal", "payload": {"subgoal_id": 1}, "why": "All exercises done."}]
+}

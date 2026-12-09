@@ -21,23 +21,28 @@ _MARK = {"active": "▶", "planned": "·", "done": "✓"}
 def goal(
     slug: Annotated[str | None, typer.Argument(help="Project slug (default: from .sqr).")] = None,
     edit: Annotated[bool, typer.Option("--edit", help="Edit the top goal (owner only).")] = False,
+    project: ProjectOpt = None,
 ) -> None:
     """Show the top goal, or edit it in $EDITOR."""
-    slug = resolve_slug(slug)
+    slug = resolve_slug(project or slug)
     client = api.client()
-    project = client.get(f"/projects/{slug}")
+    proj = client.get(f"/projects/{slug}")
     if not edit:
-        console.print(f"[bold]{escape(project['name'])}[/bold]  [dim]{escape(slug)}[/dim]")
+        console.print(f"[bold]{escape(proj['name'])}[/bold]  [dim]{escape(slug)}[/dim]")
         console.print()
-        text = (project.get("top_goal_md") or "").strip()
+        text = (proj.get("top_goal_md") or "").strip()
         if text:
             console.print(text, markup=False)
         else:
             console.print("[dim]No top goal yet. Set one with `sqr --as-me goal --edit`.[/dim]")
         return
-    new = edit_text(project.get("top_goal_md") or "")
+    new = edit_text(proj.get("top_goal_md") or "")
     if new is None:
         console.print("No changes.")
+        return
+    clearing = not new.strip() and (proj.get("top_goal_md") or "").strip()
+    if clearing and not typer.confirm("Clear the top goal?", default=False):
+        console.print("Left as it was.")
         return
     client.patch(f"/projects/{slug}", {"top_goal_md": new})
     ok(f"Top goal of '{slug}' saved.")

@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from rich.markup import escape
+from rich.text import Text
 
 from sqr import api
 from sqr.commands._s4util import plural
@@ -39,6 +40,10 @@ def _row_cells(p: dict[str, Any]) -> list[str]:
         extras.append(plural(p["decision_count"], "question"))
     if p.get("pending_proposals"):
         extras.append(plural(p["pending_proposals"], "proposal"))
+    if session and session.get("status") == "failed":
+        extras.append("check-out failed · retry: sqr checkout --retry")
+    elif session and session.get("status") == "processing":
+        extras.append("checking out…")
     tail = "".join(f" · {e}" for e in extras)
     return [p["slug"], title, progress, f"{when}{tail}"]
 
@@ -58,9 +63,15 @@ def show_overview() -> None:
             console.print("  [dim]no projects yet[/dim]")
         for p in space["projects"]:
             slug, title, progress, tail = _row_cells(p)
-            console.print(
-                f"  {slug:<{widths[0]}}  {title:<{widths[1]}}  {progress:<{widths[2]}}  · {tail}",
-                markup=False,
-            )
+            line = Text(f"  {slug:<{widths[0]}}  {title:<{widths[1]}}  {progress:<{widths[2]}}  · ")
+            failed = (p.get("last_session") or {}).get("status") == "failed"
+            marker = "check-out failed"
+            if failed and marker in tail:
+                head, _, rest = tail.partition(f" · {marker}")
+                line.append(head)
+                line.append(f" · {marker}{rest}", style="red")
+            else:
+                line.append(tail)
+            console.print(line)
     console.print()
     console.print("[dim]sqr checkin <project> to dig in[/dim]")

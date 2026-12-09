@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Fake `claude` for tests. Mode comes from FAKE_CLAUDE_MODE. Reads the prompt from stdin."""
+
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+here = Path(__file__).parent
+prompt = sys.stdin.read()
+out = os.environ.get("FAKE_CLAUDE_PROMPT_OUT")
+if out:
+    Path(out).write_text(prompt, encoding="utf-8")
+argv_out = os.environ.get("FAKE_CLAUDE_ARGV_OUT")
+if argv_out:
+    Path(argv_out).write_text(json.dumps(sys.argv[1:]), encoding="utf-8")
+
+if os.environ.get("SQR_HEADLESS") != "1":
+    print("SQR_HEADLESS missing", file=sys.stderr)
+    sys.exit(3)
+
+mode = os.environ.get("FAKE_CLAUDE_MODE", "ok")
+ok_text = (here / "ok_result.json").read_text(encoding="utf-8")
+
+
+def envelope(result: str, is_error: bool = False) -> None:
+    print(json.dumps({"type": "result", "subtype": "success", "is_error": is_error, "result": result}))
+
+
+if mode == "ok":
+    envelope(ok_text)
+elif mode == "fenced":
+    envelope("```json\n" + ok_text + "\n```")
+elif mode == "prose_around":
+    envelope("Here is the wrap-up {not json}:\n" + ok_text + "\nHope that helps!")
+elif mode == "invalid_json":
+    envelope("this is not json at all")
+elif mode == "bad_shape":
+    envelope('{"summary": 5}')
+elif mode == "is_error":
+    envelope("Credit balance is too low", is_error=True)
+elif mode == "exit_1":
+    print("boom", file=sys.stderr)
+    sys.exit(1)
+elif mode == "slow":
+    time.sleep(30)
+    envelope(ok_text)
+else:
+    sys.exit(2)

@@ -1,5 +1,7 @@
 """`sqr login`, `sqr env [use|add]` and `sqr init`."""
 
+import socket
+import sys
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -18,8 +20,28 @@ env_app = typer.Typer(
 )
 
 
+def _default_agent_name() -> str:
+    name = socket.gethostname()
+    return name.removesuffix(".local") or name
+
+
+def _read_owner_token() -> str:
+    """Hidden prompt on a terminal; a plain line from stdin otherwise (no getpass warning)."""
+    if sys.stdin.isatty():
+        return str(typer.prompt("Owner token", hide_input=True))
+    typer.echo("Owner token: ", nl=False)
+    line = sys.stdin.readline().strip()
+    typer.echo()
+    if not line:
+        fail("No owner token given.", "Pass --owner-token or set SQR_OWNER_TOKEN.")
+    return line
+
+
 def login(
-    agent: Annotated[str, typer.Option("--agent", help="Name for this machine's agent.")],
+    agent: Annotated[
+        str | None,
+        typer.Option("--agent", help="Name for this machine's agent (default: asked for)."),
+    ] = None,
     url: Annotated[
         str | None, typer.Option("--url", help="API URL; saved on the active env.")
     ] = None,
@@ -42,8 +64,10 @@ def login(
         profile = config.get_profile(env)
     except KeyError:
         fail(f"No env named '{env}'.", "Create it with `sqr env add <name> <api_url>`.")
+    if not agent:
+        agent = str(typer.prompt("Agent name", default=_default_agent_name()))
     if not owner_token:
-        owner_token = str(typer.prompt("Owner token", hide_input=True))
+        owner_token = _read_owner_token()
     created = api.Api(profile.api_url, owner_token, owner=True).post("/agents", {"name": agent})
     config.set_profile_credentials(
         env, agent_name=created["name"], agent_token=created["token"], owner_token=owner_token
@@ -150,7 +174,8 @@ def init(
 
     link.write_text(f'project = "{existing["slug"]}"\n', encoding="utf-8")
     ok(f"Linked this folder to '{existing['slug']}'.")
-    console.print("[dim]Set the top goal: sqr --as-me goal --edit[/dim]")
+    if not (existing.get("top_goal_md") or "").strip():
+        console.print("[dim]Set the top goal: sqr --as-me goal --edit[/dim]")
 
 
 def register(app: typer.Typer) -> None:
