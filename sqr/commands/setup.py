@@ -2,7 +2,9 @@
 
 import contextlib
 import os
+import shutil
 import socket
+import subprocess
 import sys
 import time
 import webbrowser
@@ -369,8 +371,40 @@ def init(
         console.print("[dim]Set the top goal: sqr --as-me goal --edit[/dim]")
 
 
+INSTALL_HINT = "curl -fsSL https://squirlabs.com/install.sh | sh"
+
+
+def _installed_with_uv() -> bool:
+    """True when `uv tool list` lists sqr (uv on PATH)."""
+    uv = shutil.which("uv")
+    if not uv:
+        return False
+    try:
+        out = subprocess.run([uv, "tool", "list"], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    if out.returncode != 0:
+        return False
+    return any(line.split(" ")[0] == "sqr" for line in out.stdout.splitlines())
+
+
+def update() -> None:
+    """Upgrade sqr to the latest version (uv tool installs only)."""
+    if not _installed_with_uv():
+        console.print(
+            f"sqr wasn't installed with uv. Update with: {INSTALL_HINT}",
+            markup=False,
+            soft_wrap=True,
+        )
+        raise typer.Exit(1)
+    uv = shutil.which("uv") or "uv"
+    code = subprocess.run([uv, "tool", "upgrade", "sqr"]).returncode
+    raise typer.Exit(code)
+
+
 def register(app: typer.Typer) -> None:
     app.command("login")(login)
     app.command("logout")(logout)
     app.command("init")(init)
+    app.command("update")(update)
     app.add_typer(env_app, name="env")

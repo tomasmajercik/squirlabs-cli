@@ -1,5 +1,6 @@
 """Entry point: `sqr`. Global options, then the command modules register themselves."""
 
+from importlib import metadata
 from typing import Annotated
 
 import typer
@@ -19,6 +20,20 @@ from sqr.commands import (
     undo,
 )
 from sqr.state import state
+
+
+def _version() -> str:
+    try:
+        return metadata.version("sqr")
+    except metadata.PackageNotFoundError:
+        return "unknown"
+
+
+def _version_callback(value: bool) -> None:
+    if value:
+        typer.echo(f"sqr {_version()}")
+        raise typer.Exit()
+
 
 app = typer.Typer(
     name="sqr",
@@ -41,6 +56,16 @@ def main(
     env: Annotated[
         str | None, typer.Option("--env", help="Use this env profile (default: the active one).")
     ] = None,
+    version: Annotated[
+        bool,
+        typer.Option(
+            "--version",
+            "-V",
+            callback=_version_callback,
+            is_eager=True,
+            help="Show the version and exit.",
+        ),
+    ] = False,
 ) -> None:
     state.as_me = as_me
     state.env = env

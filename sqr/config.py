@@ -5,7 +5,10 @@
   `[profiles.<name>] agent_name, agent_token, user_token, email` (accounts mode, from `sqr login`)
   or `agent_name, agent_token, owner_token` (local mode).
 
-The active profile: `--env` flag > SQR_ENV > config `active_env` > "local".
+The active profile: `--env` flag > SQR_ENV > config `active_env` > default. The default is "prod"
+when there is no config.toml (fresh install) and "local" when the file exists without
+`active_env` (so an existing user is never switched to prod silently).
+Profiles may carry an optional `console_url`.
 """
 
 import os
@@ -16,15 +19,39 @@ from typing import Any
 
 import tomli_w
 
-from sqr.constants import DEFAULT_API_URL, DEFAULT_ENV
+from sqr.constants import (
+    DEFAULT_API_URL,
+    DEFAULT_ENV,
+    LEGACY_DEFAULT_ENV,
+    LOCAL_API_URL,
+    PROD_API_URL,
+    PROD_CONSOLE_URL,
+)
 
 CONSOLE_URL_ENV = "SQR_CONSOLE_URL"
 DEFAULT_CONSOLE_URL = "http://localhost:5173"
 
 
 def console_url() -> str:
-    """Base URL of the web console (SQR_CONSOLE_URL or the default), no trailing slash."""
-    return (os.environ.get(CONSOLE_URL_ENV) or DEFAULT_CONSOLE_URL).rstrip("/")
+    """Base URL of the web console, no trailing slash.
+
+    SQR_CONSOLE_URL, else the active profile's `console_url`, else the production console for
+    the prod profile (or an api_url of the production API), else the local dev console.
+    """
+    env = os.environ.get(CONSOLE_URL_ENV)
+    if env:
+        return env.rstrip("/")
+    try:
+        name = active_env_name()
+        prof = load_config()["profiles"].get(name) or {}
+    except (OSError, ValueError):  # unreadable or invalid config: fall back to the default
+        return DEFAULT_CONSOLE_URL
+    explicit = prof.get("console_url")
+    if explicit:
+        return str(explicit).rstrip("/")
+    if str(prof.get("api_url") or "").rstrip("/") == PROD_API_URL:
+        return PROD_CONSOLE_URL
+    return DEFAULT_CONSOLE_URL
 
 
 def config_dir() -> Path:
@@ -62,7 +89,8 @@ def _write(path: Path, data: dict[str, Any], mode: int | None = None) -> None:
 def load_config() -> dict[str, Any]:
     data = _read(config_path())
     profiles = data.setdefault("profiles", {})
-    profiles.setdefault(DEFAULT_ENV, {"api_url": DEFAULT_API_URL})
+    profiles.setdefault("prod", {"api_url": PROD_API_URL})
+    profiles.setdefault("local", {"api_url": LOCAL_API_URL})
     return data
 
 
@@ -94,13 +122,18 @@ class Profile:
         return self.user_token or self.owner_token
 
 
+def _default_env() -> str:
+    """prod for a fresh install; local when a config.toml exists but names no active env."""
+    return LEGACY_DEFAULT_ENV if config_path().exists() else DEFAULT_ENV
+
+
 def active_env_name(override: str | None = None) -> str:
     if override:
         return override
     env = os.environ.get("SQR_ENV")
     if env:
         return env
-    return str(load_config().get("active_env") or DEFAULT_ENV)
+    return str(load_config().get("active_env") or _default_env())
 
 
 def get_profile(env: str | None = None) -> Profile:

@@ -32,6 +32,9 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("COLUMNS", "100")
     monkeypatch.chdir(home)
+    # Most tests were written against a local server: pin the active env to local. Tests of the
+    # fresh-install default call `fresh_install` to remove this file.
+    config.save_config({"active_env": "local"})
     state.as_me = False
     state.env = None
     return home
@@ -43,6 +46,12 @@ def logged_in(home: Path) -> None:
     config.set_profile_credentials(
         "local", agent_name="laptop", agent_token=AGENT_TOKEN, owner_token=OWNER_TOKEN
     )
+
+
+@pytest.fixture
+def fresh_install(home: Path) -> None:
+    """No config.toml at all, like a machine that never ran sqr."""
+    config.config_path().unlink(missing_ok=True)
 
 
 @pytest.fixture

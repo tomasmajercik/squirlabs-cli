@@ -1,0 +1,144 @@
+"""Production defaults, --version and `sqr update`."""
+
+import os
+import subprocess
+import sys
+from collections.abc import Callable
+from importlib import metadata
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import httpx
+import pytest
+import respx
+from typer.testing import Result
+
+from sqr import config
+from sqr.commands import setup
+
+Run = Callable[..., Result]
+
+
+@pytest.fixture(autouse=True)
+def no_console_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SQR_CONSOLE_URL", raising=False)
+
+
+@pytest.mark.usefixtures("fresh_install")
+def test_fresh_defaults_to_prod() -> None:
+    assert not config.config_path().exists()
+    assert config.active_env_name() == "prod"
+    assert config.get_profile().api_url == "https://api.squirlabs.com"
+    assert config.load_config()["profiles"]["local"]["api_url"] == "http://localhost:8000"
+
+
+@pytest.mark.usefixtures("fresh_install")
+def test_fresh_env_lists_prod_active_and_local(run: Run, respx_mock: respx.MockRouter) -> None:
+    respx_mock.get("https://api.squirlabs.com/meta").mock(side_effect=httpx.ConnectError("x"))
+    r = run("env")
+    assert r.exit_code == 0, r.stderr
+    assert "prod" in r.stdout and "https://api.squirlabs.com" in r.stdout
+    assert "other envs: local" in r.stdout
+
+
+@pytest.mark.usefixtures("fresh_install")
+def test_env_use_local_from_fresh(run: Run) -> None:
+    assert run("env", "use", "local").exit_code == 0
+    assert config.config_path().exists()
+    assert config.active_env_name() == "local"
+    assert config.get_profile().api_url == "http://localhost:8000"
+
+
+def test_existing_config_without_active_env_stays_local() -> None:
+    config.save_config({"profiles": {"local": {"api_url": "http://example.test"}}})
+    assert config.active_env_name() == "local"
+    assert config.get_profile().api_url == "http://example.test"
+    assert config.load_config()["profiles"]["prod"]["api_url"] == "https://api.squirlabs.com"
+
+
+def test_existing_config_active_env_kept() -> None:
+    config.save_config({"active_env": "staging", "profiles": {"staging": {"api_url": "http://s"}}})
+    assert config.active_env_name() == "staging"
+    config.save_config({"active_env": "prod", "profiles": {"prod": {"api_url": "http://p/"}}})
+    assert config.get_profile().api_url == "http://p"  # existing URL never overwritten
+
+
+def test_console_url_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
+    config.save_config({"active_env": "local"})
+    assert config.console_url() == "http://localhost:5173"
+    config.save_config({"active_env": "prod"})
+    assert config.console_url() == "https://console.squirlabs.com"
+    config.save_config(
+        {"active_env": "x", "profiles": {"x": {"api_url": "https://api.squirlabs.com/"}}}
+    )
+    assert config.console_url() == "https://console.squirlabs.com"
+    config.save_config(
+        {"active_env": "x", "profiles": {"x": {"api_url": "http://a", "console_url": "http://c/"}}}
+    )
+    assert config.console_url() == "http://c"
+    monkeypatch.setenv("SQR_CONSOLE_URL", "https://override.test/")
+    assert config.console_url() == "https://override.test"
+
+
+@pytest.mark.usefixtures("fresh_install")
+def test_console_url_fresh_is_prod() -> None:
+    assert config.console_url() == "https://console.squirlabs.com"
+
+
+def test_version(run: Run) -> None:
+    expected = f"sqr {metadata.version('sqr')}"
+    for flag in ("--version", "-V"):
+        r = run(flag)
+        assert r.exit_code == 0
+        assert r.stdout.strip() == expected
+
+
+def _fake_run(calls: list[list[str]], listing: str) -> Callable[..., Any]:
+    def fake(cmd: list[str], **_kw: Any) -> Any:
+        calls.append(cmd)
+        if cmd[1:3] == ["tool", "list"]:
+            return SimpleNamespace(returncode=0, stdout=listing)
+        return SimpleNamespace(returncode=3, stdout="")
+
+    return fake
+
+
+def test_update_with_uv(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[str]] = []
+    monkeypatch.setattr(setup.shutil, "which", lambda _n: "/bin/uv")
+    monkeypatch.setattr(subprocess, "run", _fake_run(calls, "sqr v0.1.0\n- sqr\n"))
+    r = run("update")
+    assert ["/bin/uv", "tool", "upgrade", "sqr"] in calls
+    assert r.exit_code == 3
+
+
+def test_update_without_uv_tool(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[str]] = []
+    monkeypatch.setattr(setup.shutil, "which", lambda _n: "/bin/uv")
+    monkeypatch.setattr(subprocess, "run", _fake_run(calls, "other v1\n"))
+    r = run("update")
+    assert "sqr wasn't installed with uv" in r.stdout
+    assert "curl -fsSL https://squirlabs.com/install.sh | sh" in r.stdout
+    assert all(c[1:3] != ["tool", "upgrade"] for c in calls)
+
+
+def test_update_no_uv_on_path(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(setup.shutil, "which", lambda _n: None)
+    called: list[Any] = []
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: called.append(a))
+    r = run("update")
+    assert "sqr wasn't installed with uv" in r.stdout
+    assert not called
+
+
+def test_hook_fast_path_skips_version_machinery(tmp_path: Path) -> None:
+    code = "import sys; sys.argv=['sqr','hook','nope']; from sqr.entry import run; run()"
+    r = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env={**os.environ, "HOME": str(tmp_path), "SQR_HEADLESS": "1"},
+    )
+    assert r.returncode == 0 and r.stdout == ""
