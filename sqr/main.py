@@ -33,7 +33,10 @@ app = typer.Typer(
 def main(
     ctx: typer.Context,
     as_me: Annotated[
-        bool, typer.Option("--as-me", help="Act as you (owner token), not as this machine's agent.")
+        bool,
+        typer.Option(
+            "--as-me", help="Act as you (your user token, or the owner token in local mode)."
+        ),
     ] = False,
     env: Annotated[
         str | None, typer.Option("--env", help="Use this env profile (default: the active one).")

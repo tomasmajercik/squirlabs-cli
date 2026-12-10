@@ -110,6 +110,11 @@ def test_goal_project_option(run: Run, respx_mock: respx.MockRouter) -> None:
 def test_login_prompts_agent_name_default(
     run: Run, respx_mock: respx.MockRouter, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    respx_mock.get(f"{API_URL}/meta").mock(
+        return_value=httpx.Response(
+            200, json={"app_name": "X", "env": "local", "version": "0", "auth": "local"}
+        )
+    )
     config.save_config({"profiles": {"local": {"api_url": API_URL}}})
     monkeypatch.setattr(socket, "gethostname", lambda: "mbp.local")
     route = respx_mock.post(f"{API_URL}/agents").mock(
@@ -124,6 +129,11 @@ def test_login_prompts_agent_name_default(
 
 
 def test_login_explicit_agent_name(run: Run, respx_mock: respx.MockRouter) -> None:
+    respx_mock.get(f"{API_URL}/meta").mock(
+        return_value=httpx.Response(
+            200, json={"app_name": "X", "env": "local", "version": "0", "auth": "local"}
+        )
+    )
     config.save_config({"profiles": {"local": {"api_url": API_URL}}})
     route = respx_mock.post(f"{API_URL}/agents").mock(
         return_value=httpx.Response(201, json={"id": 1, "name": "x", "token": "t"})

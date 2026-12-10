@@ -1,6 +1,7 @@
 """HTTP client for the sqr server.
 
-Sends the agent token by default, the owner token with --as-me or SQR_AS_ME=1.
+Sends the agent token by default; with --as-me or SQR_AS_ME=1 the user token
+(or, in local mode, the owner token).
 Every failure becomes a short message on stderr and exit code 1 (via ui.fail).
 """
 
@@ -35,10 +36,10 @@ def _detail(resp: httpx.Response) -> str:
 
 
 class Api:
-    def __init__(self, base_url: str, token: str | None, owner: bool) -> None:
+    def __init__(self, base_url: str, token: str | None, as_me: bool) -> None:
         self.base_url = base_url
         self.token = token
-        self.owner = owner
+        self.as_me = as_me
 
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.token}"} if self.token else {}
@@ -74,10 +75,10 @@ class Api:
         if code == 401:
             fail(
                 "The server didn't accept your token.",
-                "Run `sqr login --agent <name>` for this env.",
+                "Run `sqr login` for this env.",
             )
         if code == 403:
-            hint = None if self.owner else "If you meant to do this yourself, add --as-me."
+            hint = None if self.as_me else "If you meant to do this yourself, add --as-me."
             fail(f"Not allowed: {detail}", hint)
         if code == 404:
             fail(f"Not found: {detail}")
@@ -111,19 +112,19 @@ def _profile() -> config.Profile:
         fail(f"No env named '{e.args[0]}'.", "See `sqr env` for the known envs.")
 
 
-def client(owner: bool | None = None) -> Api:
-    """An API client for the active env. owner=None follows --as-me / SQR_AS_ME."""
+def client(as_me_override: bool | None = None) -> Api:
+    """An API client for the active env. None follows --as-me / SQR_AS_ME."""
     prof = _profile()
-    use_owner = as_me() if owner is None else owner
-    if use_owner:
-        if not prof.owner_token:
-            fail("No owner token stored for this env.", "Run `sqr login --agent <name>` first.")
-        return Api(prof.api_url, prof.owner_token, owner=True)
+    acting_as_me = as_me() if as_me_override is None else as_me_override
+    if acting_as_me:
+        if not prof.me_token:
+            fail("No user token stored for this env.", "Run `sqr login`.")
+        return Api(prof.api_url, prof.me_token, as_me=True)
     if not prof.agent_token:
-        fail("This machine has no agent yet.", "Run `sqr login --agent <name>` first.")
-    return Api(prof.api_url, prof.agent_token, owner=False)
+        fail("This machine has no agent yet.", "Run `sqr login`.")
+    return Api(prof.api_url, prof.agent_token, as_me=False)
 
 
 def anonymous(base_url: str | None = None) -> Api:
     """No token, e.g. for GET /meta."""
-    return Api((base_url or _profile().api_url).rstrip("/"), None, owner=False)
+    return Api((base_url or _profile().api_url).rstrip("/"), None, as_me=False)

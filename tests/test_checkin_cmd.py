@@ -125,7 +125,7 @@ def test_md_without_owner_token_skips_complete(respx_mock: respx.MockRouter, run
     r = run("checkin", "maths", "--md")
     assert r.exit_code == 0, r.stderr
     assert complete.call_count == 0
-    assert "no owner token" in r.stderr
+    assert "no user token" in r.stderr
 
 
 def test_screen_failed_last_session(

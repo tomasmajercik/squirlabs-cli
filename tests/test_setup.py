@@ -21,6 +21,11 @@ Run = Callable[..., Result]
 def test_login_stores_credentials_privately(
     run: Run, respx_mock: respx.MockRouter, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    respx_mock.get(f"{API_URL}/meta").mock(
+        return_value=httpx.Response(
+            200, json={"app_name": "X", "env": "local", "version": "0", "auth": "local"}
+        )
+    )
     route = respx_mock.post(f"{API_URL}/agents").mock(
         return_value=httpx.Response(201, json={"id": 1, "name": "work laptop", "token": "tok-1"})
     )
@@ -47,6 +52,11 @@ def test_login_stores_credentials_privately(
 
 
 def test_login_prompts_hidden_owner_token(run: Run, respx_mock: respx.MockRouter) -> None:
+    respx_mock.get(f"{API_URL}/meta").mock(
+        return_value=httpx.Response(
+            200, json={"app_name": "X", "env": "local", "version": "0", "auth": "local"}
+        )
+    )
     config.save_config({"profiles": {"local": {"api_url": API_URL}}})
     route = respx_mock.post(f"{API_URL}/agents").mock(
         return_value=httpx.Response(201, json={"id": 1, "name": "a", "token": "t"})
@@ -58,6 +68,11 @@ def test_login_prompts_hidden_owner_token(run: Run, respx_mock: respx.MockRouter
 
 
 def test_login_bad_owner_token(run: Run, respx_mock: respx.MockRouter) -> None:
+    respx_mock.get(f"{API_URL}/meta").mock(
+        return_value=httpx.Response(
+            200, json={"app_name": "X", "env": "local", "version": "0", "auth": "local"}
+        )
+    )
     config.save_config({"profiles": {"local": {"api_url": API_URL}}})
     respx_mock.post(f"{API_URL}/agents").mock(
         return_value=httpx.Response(401, json={"detail": "Unknown token."})
@@ -71,6 +86,9 @@ def test_login_bad_owner_token(run: Run, respx_mock: respx.MockRouter) -> None:
 def test_env_shows_active(run: Run, respx_mock: respx.MockRouter) -> None:
     respx_mock.get(f"{API_URL}/meta").mock(
         return_value=httpx.Response(200, json={"app_name": "X", "env": "local", "version": "0.1"})
+    )
+    respx_mock.get(f"{API_URL}/auth/me").mock(
+        return_value=httpx.Response(200, json={"email": "local@localhost"})
     )
     result = run("env")
     assert result.exit_code == 0

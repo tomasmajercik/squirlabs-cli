@@ -1,8 +1,11 @@
 """`sqr login`, `sqr env [use|add]` and `sqr init`."""
 
 import contextlib
+import os
 import socket
 import sys
+import time
+import webbrowser
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -14,7 +17,7 @@ from sqr import api, config
 from sqr.commands._s4util import slugify
 from sqr.project import LINK_FILE
 from sqr.state import state
-from sqr.ui import console, fail, ok
+from sqr.ui import console, err_console, fail, ok
 
 env_app = typer.Typer(
     help="Environments: named API profiles (local, prod, ...).", invoke_without_command=True
@@ -38,10 +41,132 @@ def _read_owner_token() -> str:
     return line
 
 
+POLL_DEFAULT_INTERVAL = 3.0
+POLL_MAX_SECONDS = 600.0
+POLL_NET_RETRIES = 3
+
+# Injectable for tests, so polling never really waits.
+sleep = time.sleep
+clock = time.monotonic
+
+
+def _server_auth(base_url: str) -> str:
+    """The server's auth mode from /meta: "accounts" or "local" (also for old servers)."""
+    try:
+        meta = httpx.get(f"{base_url}/meta", timeout=api.TIMEOUT).json()
+    except (httpx.HTTPError, ValueError):
+        fail(
+            f"Can't reach the server at {base_url}.",
+            "Check the URL (`sqr env`) and that the server is running.",
+        )
+    auth = meta.get("auth") if isinstance(meta, dict) else None
+    return "accounts" if auth == "accounts" else "local"
+
+
+def _open_browser(url: str) -> None:
+    if os.environ.get("SQR_NO_BROWSER") == "1":
+        return
+    with contextlib.suppress(Exception):
+        webbrowser.open(url)
+
+
+def _post_json(url: str, body: dict[str, Any]) -> httpx.Response:
+    try:
+        return httpx.post(url, json=body, timeout=api.TIMEOUT)
+    except httpx.HTTPError:
+        fail(f"Can't reach the server at {url.rsplit('/device', 1)[0]}.")
+
+
+def _device_login(env: str, base_url: str, agent: str | None) -> None:
+    agent_name = agent or _default_agent_name()
+    resp = _post_json(f"{base_url}/device/start", {"agent_name": agent_name})
+    if resp.status_code != 200:
+        fail(f"Could not start the login ({resp.status_code}): {api._detail(resp)}")
+    start = resp.json()
+    device_code = start["device_code"]
+    interval = float(start.get("interval") or POLL_DEFAULT_INTERVAL)
+    limit = min(float(start.get("expires_in") or POLL_MAX_SECONDS), POLL_MAX_SECONDS)
+
+    console.print(
+        f"Open this page and approve: {start['verification_url']}", markup=False, soft_wrap=True
+    )
+    console.print(f"Code: {start['user_code']}", markup=False, soft_wrap=True)
+    console.file.flush()
+    _open_browser(start["verification_url"])
+
+    try:
+        paired = _poll_token(base_url, device_code, interval, limit)
+    except KeyboardInterrupt:
+        err_console.print("Cancelled. Nothing was paired.")
+        raise typer.Exit(130) from None
+    config.set_profile_credentials(
+        env,
+        agent_name=paired["agent_name"],
+        agent_token=paired["agent_token"],
+        user_token=paired["user_token"],
+        email=paired["email"],
+    )
+    data = config.load_credentials()
+    data["profiles"][env].pop("owner_token", None)  # stale from local mode
+    config.save_credentials(data)
+    ok(f"Paired as {paired['agent_name']} for {paired['email']}", soft_wrap=True)
+
+
+def _poll_token(base_url: str, device_code: str, interval: float, limit: float) -> dict[str, Any]:
+    started = clock()
+    failures = 0
+    with contextlib.ExitStack() as stack:
+        if console.is_terminal:
+            stack.enter_context(console.status("Waiting for approval in the browser..."))
+        while True:
+            if clock() - started >= limit:
+                fail("Timed out waiting for approval.", "Run `sqr login` again.")
+            try:
+                resp = httpx.post(
+                    f"{base_url}/device/token",
+                    json={"device_code": device_code},
+                    timeout=api.TIMEOUT,
+                )
+            except httpx.HTTPError:
+                failures += 1
+                if failures >= POLL_NET_RETRIES:
+                    fail(f"Lost contact with the server at {base_url}.", "Run `sqr login` again.")
+                sleep(interval)
+                continue
+            failures = 0
+            if resp.status_code == 200:
+                return dict(resp.json())
+            if resp.status_code == 428:
+                sleep(interval)
+                continue
+            if resp.status_code == 410:
+                try:
+                    status = str(resp.json().get("status", "expired"))
+                except ValueError:
+                    status = "expired"
+                what = "was already used" if status == "consumed" else "expired"
+                fail(f"This code {what}.", "Run `sqr login` again.")
+            if resp.status_code == 404:
+                fail("The server doesn't know this code.", "Run `sqr login` again.")
+            fail(f"Server error {resp.status_code}: {api._detail(resp)}")
+
+
+def _owner_login(env: str, base_url: str, agent: str | None, owner_token: str | None) -> None:
+    if not agent:
+        agent = str(typer.prompt("Agent name", default=_default_agent_name()))
+    if not owner_token:
+        owner_token = _read_owner_token()
+    created = api.Api(base_url, owner_token, as_me=True).post("/agents", {"name": agent})
+    config.set_profile_credentials(
+        env, agent_name=created["name"], agent_token=created["token"], owner_token=owner_token
+    )
+    ok(f"Logged in as agent '{created['name']}'. Acorns safe.")
+
+
 def login(
     agent: Annotated[
         str | None,
-        typer.Option("--agent", help="Name for this machine's agent (default: asked for)."),
+        typer.Option("--agent", help="Name for this machine's agent (default: the hostname)."),
     ] = None,
     url: Annotated[
         str | None, typer.Option("--url", help="API URL; saved on the active env.")
@@ -51,11 +176,14 @@ def login(
         typer.Option(
             "--owner-token",
             envvar="SQR_OWNER_TOKEN",
-            help="Owner token (otherwise asked for, hidden).",
+            help="Local mode only: the owner token (otherwise asked for, hidden).",
         ),
     ] = None,
+    device: Annotated[
+        bool, typer.Option("--device", help="Pair through the browser even on a local server.")
+    ] = False,
 ) -> None:
-    """Register this machine as an agent and store its credentials."""
+    """Pair this machine with your account (browser), or with a local server (owner token)."""
     env = config.active_env_name(state.env)
     if url:
         cfg = config.load_config()
@@ -65,15 +193,62 @@ def login(
         profile = config.get_profile(env)
     except KeyError:
         fail(f"No env named '{env}'.", "Create it with `sqr env add <name> <api_url>`.")
-    if not agent:
-        agent = str(typer.prompt("Agent name", default=_default_agent_name()))
-    if not owner_token:
-        owner_token = _read_owner_token()
-    created = api.Api(profile.api_url, owner_token, owner=True).post("/agents", {"name": agent})
-    config.set_profile_credentials(
-        env, agent_name=created["name"], agent_token=created["token"], owner_token=owner_token
+    auth = _server_auth(profile.api_url)
+    if auth == "accounts" and owner_token:
+        fail(
+            "Owner tokens only work against a local server.",
+            "This server uses accounts: run `sqr login` (without --owner-token).",
+        )
+    if auth == "accounts" or device:
+        _device_login(env, profile.api_url, agent)
+    else:
+        _owner_login(env, profile.api_url, agent, owner_token)
+
+
+def logout() -> None:
+    """Forget this env's stored credentials (local only; the server is not contacted)."""
+    env = config.active_env_name(state.env)
+    data = config.load_credentials()
+    entry = data.get("profiles", {}).get(env)
+    if not entry:
+        console.print(f"Nothing to remove: env '{env}' has no stored credentials.", markup=False)
+        return
+    del data["profiles"][env]
+    config.save_credentials(data)
+    who = (
+        f" removed agent '{entry['agent_name']}' credentials."
+        if entry.get("agent_name")
+        else (" removed stored credentials.")
     )
-    ok(f"Logged in as agent '{created['name']}'. Acorns safe.")
+    ok(f"Logged out of env '{escape(env)}':{escape(who)}")
+
+
+def _show_identity(profile: config.Profile, *, reachable: bool) -> None:
+    """The signed-in user: from the server when possible, else the stored email."""
+    note = ""
+    email: str | None = None
+    token = profile.me_token or profile.agent_token
+    if reachable and token:
+        with contextlib.suppress(httpx.HTTPError, ValueError, AttributeError):
+            resp = httpx.get(
+                f"{profile.api_url}/auth/me",
+                headers={"Authorization": f"Bearer {token}"},
+                timeout=3.0,
+            )
+            if resp.status_code == 200:
+                email = str(resp.json().get("email"))
+                if not profile.me_token:
+                    note = " (agent only; run `sqr login` for --as-me)"
+    if email is None:
+        email = profile.email
+        if email:
+            note = " (stored)"
+    if email:
+        console.print(f"  user: {escape(email)}{escape(note)}")
+    elif profile.user_token:
+        console.print("  user: signed in")
+    else:
+        console.print("  user: [dim]not signed in[/dim]")
 
 
 @env_app.callback()
@@ -90,15 +265,24 @@ def env_show(ctx: typer.Context) -> None:
         f"  agent: {escape(profile.agent_name) if profile.agent_name else 'not logged in'}"
     )
     console.print(f"  agent token: {'stored' if profile.agent_token else 'missing'}")
-    console.print(f"  owner token: {'stored' if profile.owner_token else 'missing'}")
+    meta: dict[str, Any] = {}
     try:
-        meta = httpx.get(f"{profile.api_url}/meta", timeout=3.0).json()
+        got = httpx.get(f"{profile.api_url}/meta", timeout=3.0).json()
+        meta = got if isinstance(got, dict) else {}
+    except (httpx.HTTPError, ValueError):
+        pass
+    if meta:
+        console.print(f"  auth: {escape(str(meta.get('auth') or 'local'))}")
         console.print(
             f"  server: {escape(str(meta.get('app_name')))} {escape(str(meta.get('version')))}"
             f" (env {escape(str(meta.get('env')))})"
         )
-    except (httpx.HTTPError, ValueError, AttributeError):
+    else:
         console.print("  server: [dim]not reachable[/dim]")
+    local = meta.get("auth", "local") != "accounts"
+    if local or profile.owner_token:
+        console.print(f"  owner token: {'stored' if profile.owner_token else 'missing'}")
+    _show_identity(profile, reachable=bool(meta))
     others = [n for n in config.load_config()["profiles"] if n != profile.name]
     if others:
         console.print(f"  other envs: {', '.join(others)}")
@@ -187,5 +371,6 @@ def init(
 
 def register(app: typer.Typer) -> None:
     app.command("login")(login)
+    app.command("logout")(logout)
     app.command("init")(init)
     app.add_typer(env_app, name="env")

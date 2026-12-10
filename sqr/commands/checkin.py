@@ -64,24 +64,24 @@ def read_key(prompt: str) -> str:
 
 
 def _owner_client() -> api.Api | None:
-    """The owner client, or None when no owner token is stored for this env."""
+    """The as-me client, or None when no user/owner token is stored for this env."""
     try:
         prof = config.get_profile(state.env)
     except KeyError:
         return None
-    return api.client(owner=True) if prof.owner_token else None
+    return api.client(as_me_override=True) if prof.me_token else None
 
 
 def _read_client() -> api.Api:
     owner = _owner_client()
-    return owner if owner is not None else api.client(owner=False)
+    return owner if owner is not None else api.client(as_me_override=False)
 
 
 def _finish(owner: api.Api | None, slug: str, *, quiet: bool = False) -> None:
-    """Mark the check-in as done (decision 12). Needs the owner token."""
+    """Mark the check-in as done (decision 12). Needs your user token."""
     if owner is None:
         err_console.print(
-            "[dim]Check-in not marked as done: no owner token (run `sqr login`).[/dim]"
+            "[dim]Check-in not marked as done: no user token (run `sqr login`).[/dim]"
         )
         return
     owner.post(f"/projects/{slug}/checkin/complete")
@@ -210,7 +210,7 @@ def checkin(
     """Re-enter a project: last time, goal, what the agent did, questions, next step."""
     slug = resolve_slug(project or slug)
     # DECISION: the check-in is the user's own screen, so every write here (answers, proposals,
-    # undo, moving the next task, checkin/complete) uses the owner token, not the agent's.
+    # undo, moving the next task, checkin/complete) uses your user token, not the agent's.
     owner = _owner_client()
     data = _read_client().get(f"/projects/{slug}/checkin")
     if md:
@@ -228,7 +228,7 @@ def checkin(
         return
     if owner is None:
         console.print(
-            "[dim]Read-only: no owner token stored. Run `sqr login` to answer and act.[/dim]"
+            "[dim]Read-only: no user token stored. Run `sqr login` to answer and act.[/dim]"
         )
         return
     _ask_questions(owner, data)

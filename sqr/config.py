@@ -2,7 +2,8 @@
 
 - config.toml: non-secret settings. `active_env` and `[profiles.<name>] api_url = "..."`.
 - credentials.toml (mode 600): per-profile tokens.
-  `[profiles.<name>] agent_name = "...", agent_token = "...", owner_token = "..."`.
+  `[profiles.<name>] agent_name, agent_token, user_token, email` (accounts mode, from `sqr login`)
+  or `agent_name, agent_token, owner_token` (local mode).
 
 The active profile: `--env` flag > SQR_ENV > config `active_env` > "local".
 """
@@ -84,6 +85,13 @@ class Profile:
     agent_name: str | None
     agent_token: str | None
     owner_token: str | None
+    user_token: str | None = None
+    email: str | None = None
+
+    @property
+    def me_token(self) -> str | None:
+        """Token for acting as yourself: the user token, else the local owner token."""
+        return self.user_token or self.owner_token
 
 
 def active_env_name(override: str | None = None) -> str:
@@ -109,6 +117,8 @@ def get_profile(env: str | None = None) -> Profile:
         agent_name=creds.get("agent_name"),
         agent_token=creds.get("agent_token"),
         owner_token=creds.get("owner_token"),
+        user_token=creds.get("user_token"),
+        email=creds.get("email"),
     )
 
 
