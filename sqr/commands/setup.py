@@ -1,5 +1,6 @@
 """`sqr login`, `sqr env [use|add]` and `sqr init`."""
 
+import contextlib
 import socket
 import sys
 from pathlib import Path
@@ -173,6 +174,9 @@ def init(
         console.print(f"Project '{escape(existing['slug'])}' already exists; linking to it.")
 
     link.write_text(f'project = "{existing["slug"]}"\n', encoding="utf-8")
+    # Lets the Console tick "Link a folder". Never fail the link over it.
+    with contextlib.suppress(Exception):
+        client.post(f"/projects/{existing['slug']}/linked")
     ok(f"Linked this folder to '{existing['slug']}'.")
     console.print(
         f"Goals: {config.console_url()}/p/{existing['slug']}/goals", markup=False, soft_wrap=True
