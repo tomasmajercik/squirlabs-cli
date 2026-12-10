@@ -7,7 +7,7 @@ from typing import Annotated, Any
 import typer
 from rich.markup import escape
 
-from sqr import api, checkout, paths, project
+from sqr import api, paths, project
 from sqr.ui import console, fail, ok
 
 
@@ -17,6 +17,8 @@ def _root_and_cwd() -> tuple[Path, Path]:
 
 
 def _job(slug: str, session_id: int, note: str, sid: str | None, cwd: Path, root: Path, tp: Any):
+    from sqr import checkout
+
     return {
         "slug": slug,
         "env": checkout.active_env(),
@@ -29,6 +31,8 @@ def _job(slug: str, session_id: int, note: str, sid: str | None, cwd: Path, root
 
 
 def _start(session_id: int, root: Path) -> None:
+    from sqr import checkout
+
     log = checkout.spawn_worker(session_id, checkout.active_env(), root)
     ok("Stashed. Squirreling it away in the background.")
     console.print(f"  [dim]session #{session_id} · log: {escape(str(log))}[/dim]", soft_wrap=True)
@@ -42,6 +46,8 @@ def checkout_cmd(
     p: Annotated[str | None, typer.Option("-p", "--project", help="Project slug.")] = None,
 ) -> None:
     """Wrap up this session in the background: summary, board changes and a next step."""
+    from sqr import checkout
+
     slug = project.resolve_slug(p)
     root, cwd = _root_and_cwd()
     client = api.client()
@@ -83,6 +89,8 @@ def checkout_cmd(
 
 def worker_cmd(session_id: Annotated[int, typer.Argument()]) -> None:
     """Internal: process one check-out (run detached by `sqr checkout`)."""
+    from sqr import checkout
+
     if not checkout.run_worker(session_id):
         raise typer.Exit(1)
 

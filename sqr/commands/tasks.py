@@ -42,7 +42,7 @@ def add(
     if sub is not None and not no_sub:
         body["subgoal_id"] = sub
     task = client.post(f"/projects/{slug}/tasks", body)
-    ok(f"Stashed #{task['id']} in {task['column']}.")
+    ok(f"#{task['id']} added to {task['column']}")
 
 
 @task_app.command("mv")
@@ -65,7 +65,7 @@ def mv(
     if position is not None:
         body["position"] = position
     task = api.client().patch(f"/tasks/{tid}", body)
-    ok(f"Moved #{task['id']} to {task['column']}.")
+    ok(f"#{task['id']} → {task['column']}")
 
 
 @task_app.command("edit")
@@ -94,7 +94,7 @@ def edit(
     if not body:
         fail("Nothing to change.", "Pass --title, --notes, --sub or --blocker.")
     task = api.client().patch(f"/tasks/{tid}", body)
-    ok(f"Updated #{task['id']}.")
+    ok(f"#{task['id']} updated")
 
 
 @task_app.command("show")

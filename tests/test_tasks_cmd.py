@@ -39,7 +39,8 @@ def test_add_uses_linked_project(
     )
     r = run("task", "add", "Read chapter 3", "--sub", "4", "--notes", "n")
     assert r.exit_code == 0, r.stderr
-    assert "Stashed #12 in todo." in r.stdout
+    assert r.stdout.strip() == "✓ #12 added to todo"
+    assert r.stderr == ""
     body = json.loads(route.calls.last.request.content)
     assert body == {"title": "Read chapter 3", "column": "todo", "subgoal_id": 4, "notes_md": "n"}
     assert route.calls.last.request.headers["Authorization"] == f"Bearer {AGENT_TOKEN}"
@@ -96,7 +97,8 @@ def test_mv_accepts_hash_and_alias(respx_mock: respx.MockRouter, run: Run) -> No
     )
     r = run("task", "mv", "#12", "validation", "--position", "0")
     assert r.exit_code == 0, r.stderr
-    assert "Moved #12 to validation." in r.stdout
+    assert r.stdout.strip() == "✓ #12 → validation"
+    assert r.stderr == ""
     assert json.loads(route.calls.last.request.content) == {"column": "validation", "position": 0}
 
     route = respx_mock.patch(f"{API_URL}/tasks/12").mock(
@@ -124,7 +126,7 @@ def test_mv_done_as_me_sends_owner_token(respx_mock: respx.MockRouter, run: Run)
     r = run("--as-me", "task", "mv", "12", "done")
     assert r.exit_code == 0, r.stderr
     assert route.calls.last.request.headers["Authorization"] == f"Bearer {OWNER_TOKEN}"
-    assert "Moved #12 to done." in r.stdout
+    assert "#12 → done" in r.stdout
 
 
 def test_mv_decision_points_to_ask(run: Run) -> None:
@@ -154,7 +156,8 @@ def test_edit(respx_mock: respx.MockRouter, run: Run) -> None:
     )
     r = run("task", "edit", "#12", "--title", "New", "--blocker", "", "--sub", "3")
     assert r.exit_code == 0, r.stderr
-    assert "Updated #12." in r.stdout
+    assert r.stdout.strip() == "✓ #12 updated"
+    assert r.stderr == ""
     assert json.loads(route.calls.last.request.content) == {
         "title": "New",
         "blocker_md": None,

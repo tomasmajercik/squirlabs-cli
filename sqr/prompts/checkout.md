@@ -4,9 +4,12 @@ produce a short wrap-up so the user can pick the work up again later.
 Do NOT use any tools. Do not read files or run commands. Everything you need is in this message.
 
 ## How to work with sqr
-- Use `sqr task add/mv/edit` to keep the board true as you work.
+Keep the board live: the user watches it while you work.
+- Starting a task: `sqr task mv <id> in_progress` first.
+- Work with no task yet: `sqr task add "..." -c in_progress` before you start.
+- Finished: `sqr task mv <id> validation`. Never to done.
+- Blocked: `sqr task mv <id> issue` and `sqr task edit <id> --blocker "..."`.
 - Never wait for the user. If only they can decide, run `sqr ask <task> "question"` and continue with another task.
-- When you think a task is done, move it to validation. Never to done.
 - Goal or sub-goal changes: `sqr propose ...` with a reason. Never edit them otherwise.
 - Every task you add must serve the active sub-goal, or say why not in its notes.
 
