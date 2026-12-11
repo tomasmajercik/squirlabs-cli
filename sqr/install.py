@@ -180,6 +180,69 @@ def install() -> Result:
     return result
 
 
+def _hook_commands(settings: dict[str, Any]) -> set[str]:
+    hooks = settings.get("hooks")
+    if not isinstance(hooks, dict):
+        return set()
+    found: set[str] = set()
+    for groups in hooks.values():
+        if isinstance(groups, list):
+            for g in groups:
+                found.update(_group_commands(g))
+    return found
+
+
+def _managed_command_files() -> list[Path]:
+    """Files in ~/.claude/commands that carry the sqr marker."""
+    folder = paths.claude_dir() / "commands"
+    try:
+        files = sorted(folder.glob("*.md"))
+    except OSError:
+        return []
+    return [f for f in files if _is_ours(f)]
+
+
+def is_installed() -> bool:
+    """True when settings.json has an sqr hook or a command file carries the sqr marker."""
+    try:
+        settings = _load_settings()
+    except InstallError:
+        settings = None
+    ours = {c for _, _, c, _ in HOOK_SPECS}
+    if settings is not None and _hook_commands(settings) & ours:
+        return True
+    return bool(_managed_command_files())
+
+
+def is_outdated() -> bool:
+    """Installed, but a spec hook is missing or a managed command file differs from its template.
+
+    Cheap (a few small file reads) and never raises.
+    """
+    try:
+        if not is_installed():
+            return False
+        settings = _load_settings() or {}
+        present = _hook_commands(settings)
+        if any(c not in present for _, _, c, _ in HOOK_SPECS):
+            return True
+        folder = paths.claude_dir() / "commands"
+        for name in COMMAND_NAMES:
+            target = folder / f"{name}.md"
+            if _is_ours(target) and target.read_text(encoding="utf-8") != _template(name):
+                return True
+        return False
+    except Exception:
+        return False
+
+
+def refresh() -> Result | None:
+    """Re-run the install merge, but only when sqr is already installed. None = not installed."""
+    if not is_installed():
+        return None
+    return install()
+
+
 def _strip_hooks(settings: dict[str, Any]) -> bool:
     hooks = settings.get("hooks")
     if not isinstance(hooks, dict):

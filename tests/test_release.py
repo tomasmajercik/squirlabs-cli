@@ -129,7 +129,7 @@ def test_update_no_uv_on_path(run: Run, monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: called.append(a))
     r = run("update")
     assert "sqr wasn't installed with uv" in r.stdout
-    assert not called
+    assert all("--refresh" in c[0] for c in called)  # only the refresh runs, never uv
 
 
 def test_hook_fast_path_skips_version_machinery(tmp_path: Path) -> None:
@@ -142,3 +142,55 @@ def test_hook_fast_path_skips_version_machinery(tmp_path: Path) -> None:
         env={**os.environ, "HOME": str(tmp_path), "SQR_HEADLESS": "1"},
     )
     assert r.returncode == 0 and r.stdout == ""
+
+
+def _update_calls(monkeypatch: pytest.MonkeyPatch, upgrade_code: int) -> list[list[str]]:
+    calls: list[list[str]] = []
+
+    def which(name: str) -> str:
+        return f"/bin/{name}"
+
+    def fake(cmd: list[str], **_kw: Any) -> Any:
+        calls.append(cmd)
+        if cmd[1:3] == ["tool", "list"]:
+            return SimpleNamespace(returncode=0, stdout="sqr v0.1.0\n- sqr\n")
+        if cmd[1:3] == ["tool", "upgrade"]:
+            return SimpleNamespace(returncode=upgrade_code, stdout="")
+        return SimpleNamespace(returncode=0, stdout="")
+
+    monkeypatch.setattr(setup.shutil, "which", which)
+    monkeypatch.setattr(subprocess, "run", fake)
+    return calls
+
+
+def test_update_refreshes_after_successful_upgrade(
+    run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _update_calls(monkeypatch, 0)
+    r = run("update")
+    assert r.exit_code == 0
+    assert ["/bin/sqr", "install", "--refresh"] in calls
+
+
+def test_update_no_refresh_when_upgrade_fails(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _update_calls(monkeypatch, 2)
+    r = run("update")
+    assert r.exit_code == 2
+    assert all("--refresh" not in c for c in calls)
+
+
+def test_update_not_uv_still_refreshes(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[str]] = []
+    monkeypatch.setattr(setup.shutil, "which", lambda n: f"/bin/{n}")
+    base = _fake_run(calls, "other v1\n")
+
+    def fake(cmd: list[str], **kw: Any) -> Any:
+        if "--refresh" in cmd:
+            calls.append(cmd)
+            return SimpleNamespace(returncode=0, stdout="")
+        return base(cmd, **kw)
+
+    monkeypatch.setattr(subprocess, "run", fake)
+    r = run("update")
+    assert r.exit_code == 1
+    assert ["/bin/sqr", "install", "--refresh"] in calls

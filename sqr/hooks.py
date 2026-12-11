@@ -117,6 +117,18 @@ def _fetch_total(slug: str) -> tuple[str, str | None] | None:
     return box[0] if box else None
 
 
+OUTDATED_HINT = "> sqr: hooks or slash commands are outdated \u2014 run `sqr update`.\n"
+
+
+def _outdated_hint() -> str:
+    try:
+        from sqr import install
+
+        return OUTDATED_HINT if install.is_outdated() else ""
+    except BaseException:
+        return ""
+
+
 def _session_start(payload: dict[str, Any]) -> None:
     cwd = _hook_dir(payload).resolve()
     slug = safe_linked_slug(cwd)
@@ -144,6 +156,7 @@ def _session_start(payload: dict[str, Any]) -> None:
     if not brief:
         return
     text = brief if brief.endswith("\n") else brief + "\n"
+    text += _outdated_hint()
     if payload.get("source") == "startup" and title and not payload.get("session_title"):
         # Decision 27: name the chat (same effect as /rename) unless the user already did.
         out = {

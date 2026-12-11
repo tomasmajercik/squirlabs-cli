@@ -183,3 +183,70 @@ def test_install_updates_outdated_managed_command(run: Run) -> None:
     target.write_text("<!-- sqr:managed -->\nold version\n")
     assert run("install").exit_code == 0
     assert "sqr handoff show --latest" in target.read_text()
+
+
+# --- refresh / is_outdated -------------------------------------------------------------
+
+
+def old_install() -> Path:
+    """An older install: old checkin.md, no UserPromptSubmit hook, plus the user's own files."""
+    data = copy.deepcopy(ORIGINAL)
+    for event, matcher, command, timeout in install.HOOK_SPECS:
+        if event != "UserPromptSubmit":
+            data["hooks"].setdefault(event, []).append(install._group(matcher, command, timeout))
+    seed(data)
+    cmds = paths.claude_dir() / "commands"
+    cmds.mkdir()
+    (cmds / "checkin.md").write_text(f"{install.MARKER}\nold checkin\n")
+    (cmds / "mine.md").write_text("my own command\n")
+    return cmds
+
+
+def test_refresh_nothing_installed(run: Run) -> None:
+    r = run("install", "--refresh")
+    assert r.exit_code == 0
+    assert "nothing to refresh" in r.stderr
+    assert not paths.claude_dir().exists()
+    assert not install.is_installed()
+
+
+def test_refresh_ignores_user_only_files(run: Run) -> None:
+    seed()
+    cmds = paths.claude_dir() / "commands"
+    cmds.mkdir()
+    (cmds / "checkin.md").write_text("my own\n")
+    r = run("install", "--refresh")
+    assert r.exit_code == 0
+    assert load() == ORIGINAL
+    assert (cmds / "checkin.md").read_text() == "my own\n"
+    assert not backups()
+
+
+def test_refresh_updates_old_install_then_is_idempotent(run: Run) -> None:
+    cmds = old_install()
+    assert install.is_outdated()
+    r = run("install", "--refresh")
+    assert r.exit_code == 0, r.stderr
+    assert "Hooks and slash commands updated." in r.stdout
+    data = load()
+    assert data["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"].endswith(
+        "user-prompt-submit"
+    )
+    assert data["hooks"]["SessionStart"][0] == USER_HOOK
+    assert data["hooks"]["Stop"] == ORIGINAL["hooks"]["Stop"]
+    assert (cmds / "checkin.md").read_text() == install._template("checkin")
+    assert (cmds / "checkout.md").exists()
+    assert (cmds / "mine.md").read_text() == "my own command\n"
+    assert len(backups()) == 1
+    assert not install.is_outdated()
+
+    r2 = run("install", "--refresh")
+    assert "Hooks and slash commands are up to date." in r2.stdout
+    assert len(backups()) == 1
+
+
+def test_is_outdated_false_when_not_installed_or_current(run: Run) -> None:
+    assert not install.is_outdated()
+    run("install")
+    assert install.is_installed()
+    assert not install.is_outdated()

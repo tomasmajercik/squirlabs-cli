@@ -313,3 +313,25 @@ def test_user_prompt_submit_silent_unlinked_headless_and_uncached(
         "user-prompt-submit", payload(project, prompt="/checkin"), home, SQR_HEADLESS="1"
     )
     assert (proc.returncode, proc.stdout) == (0, "")
+
+
+def _outdated_install(home: Path) -> None:
+    from sqr import install
+
+    cmds = home / ".claude" / "commands"
+    cmds.mkdir(parents=True)
+    (cmds / "checkin.md").write_text(f"{install.MARKER}\nold\n")
+
+
+def test_session_start_hint_only_when_outdated(
+    home: Path, project: Path, serve: Callable[..., Server]
+) -> None:
+    s = serve()
+    point_config(s.url)
+    proc, _ = hook("session-start", payload(project, source="resume"), home)
+    assert "outdated" not in proc.stdout
+    _outdated_install(home)
+    proc, _ = hook("session-start", payload(project, source="resume"), home)
+    assert proc.stdout.rstrip().endswith("run `sqr update`.")
+    proc, _ = hook("session-end", payload(project), home)
+    assert proc.stdout == ""

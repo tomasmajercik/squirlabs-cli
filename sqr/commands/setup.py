@@ -388,6 +388,13 @@ def _installed_with_uv() -> bool:
     return any(line.split(" ")[0] == "sqr" for line in out.stdout.splitlines())
 
 
+def _refresh() -> None:
+    """Refresh hooks and slash commands with the (new) sqr binary; this process has old code."""
+    sqr_bin = shutil.which("sqr")
+    cmd = [sqr_bin] if sqr_bin else [sys.executable, "-m", "sqr"]
+    subprocess.run([*cmd, "install", "--refresh"])
+
+
 def update() -> None:
     """Upgrade sqr to the latest version (uv tool installs only)."""
     if not _installed_with_uv():
@@ -396,9 +403,12 @@ def update() -> None:
             markup=False,
             soft_wrap=True,
         )
+        _refresh()
         raise typer.Exit(1)
     uv = shutil.which("uv") or "uv"
     code = subprocess.run([uv, "tool", "upgrade", "sqr"]).returncode
+    if code == 0:
+        _refresh()
     raise typer.Exit(code)
 
 

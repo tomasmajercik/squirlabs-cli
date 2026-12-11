@@ -41,7 +41,7 @@ Inside Claude Code:
 sqr update
 ```
 
-This runs `uv tool upgrade sqr`. If sqr was not installed with uv, it tells you to re-run the install script.
+This runs `uv tool upgrade sqr`, then refreshes the Claude Code hooks and slash commands automatically (only if you had run `sqr install` before). There is no need to re-run `sqr install` after an update. If sqr was not installed with uv, it tells you to re-run the install script.
 
 ## Commands
 

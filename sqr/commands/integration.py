@@ -47,8 +47,27 @@ def install_cmd(
         bool,
         typer.Option("--print", help="Print the hooks JSON that would be merged; change nothing."),
     ] = False,
+    refresh: Annotated[
+        bool,
+        typer.Option(
+            "--refresh",
+            help="Update hooks and commands only if already installed (used by update).",
+        ),
+    ] = False,
 ) -> None:
     """Add sqr's hooks to ~/.claude/settings.json and its slash commands to ~/.claude/commands."""
+    if refresh:
+        try:
+            res = install.refresh()
+        except install.InstallError as e:
+            fail(str(e))
+        if res is None:
+            sys.stderr.write("sqr is not installed in Claude Code; nothing to refresh.\n")
+        elif res.changed or res.written:
+            ok("Hooks and slash commands updated.")
+        else:
+            ok("Hooks and slash commands are up to date.")
+        return
     if print_only:
         sys.stdout.write(json.dumps(install.hook_fragment(), indent=2) + "\n")
         return
