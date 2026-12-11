@@ -96,69 +96,138 @@ def worker_cmd(session_id: Annotated[int, typer.Argument()]) -> None:
         raise typer.Exit(1)
 
 
-def _show_handoff(slug: str, session_id: int | None) -> None:
-    """Print a hand-off checkpoint, then the current brief (which ends with the rules)."""
-    from sqr.checkin_view import session_when
+def _device(s: dict[str, Any]) -> str:
+    return str(s.get("agent_name") or "you")
 
+
+def _local_dt(s: dict[str, Any]) -> str:
+    from sqr.commands import _fmt
+
+    dt = _fmt.parse_time(s.get("created_at"))
+    return dt.astimezone().strftime("%Y-%m-%d %H:%M") if dt else "?"
+
+
+def _snapshot_lines(snap: Any) -> list[str]:
+    if not isinstance(snap, dict):
+        return []
+    lines = ["## Board at hand-off"]
+    sub = snap.get("active_subgoal")
+    if isinstance(sub, dict):
+        lines.append(f"Active sub-goal: #{sub.get('id')} {sub.get('title')}")
+    tasks = snap.get("tasks") or []
+    order: list[str] = []
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for t in tasks:
+        col = str(t.get("column", "?"))
+        if col not in grouped:
+            order.append(col)
+        grouped.setdefault(col, []).append(t)
+    for col in order:
+        lines.append(f"{col}:")
+        lines += [f"  #{t.get('id')} {t.get('title')}" for t in grouped[col]]
+    if len(lines) == 1:
+        lines.append("(nothing in progress)")
+    return lines
+
+
+def _print_handoff(slug: str, found: dict[str, Any], label: str) -> None:
     client = api.client()
-    found: dict[str, Any] | None
-    if session_id is not None:
-        # Look it up among this project's hand-offs: an unknown id (or another project's
-        # session) gets the friendly message below instead of a 404 exit.
-        listed = client.get(f"/projects/{slug}/sessions", kind="handoff", limit=200)
-        found = next((s for s in listed if s.get("id") == session_id), None)
-    else:
-        listed = client.get(f"/projects/{slug}/sessions", kind="handoff", limit=1)
-        found = listed[0] if listed else None
-    if found is None:
-        what = f"hand-off #{session_id}" if session_id is not None else "hand-off"
-        console.print(f"No {what} for this project yet. Start cold, or save one with /handoff.")
-        return
-    bits = [f"Hand-off #{found['id']}", session_when(found)]
-    if found.get("agent_name"):
-        bits.append(str(found["agent_name"]))
-    console.print(" · ".join(bits), markup=False)
+    console.print(f"Hand-off {label} · {_local_dt(found)} · {_device(found)}", markup=False)
+    newer = int(found.get("newer") or 0)
+    if newer > 0:
+        plural = "hand-off exists" if newer == 1 else "hand-offs exist"
+        console.print(
+            f"Note: {newer} newer {plural}. See `sqr handoff log`.",
+            markup=False,
+            highlight=False,
+            soft_wrap=True,
+        )
     console.print()
     text = (found.get("summary_md") or found.get("note") or "").strip()
-    console.print(text or "(empty checkpoint)", markup=False, highlight=False)
+    console.print(text or "(empty checkpoint)", markup=False, highlight=False, soft_wrap=True)
+    snap = _snapshot_lines(found.get("snapshot_json"))
+    if snap:
+        console.print()
+        for ln in snap:
+            console.print(ln, markup=False, highlight=False, soft_wrap=True)
     console.print()
     console.print("---", markup=False)
     console.print()
     console.print(
-        client.get_text(f"/projects/{slug}/context").rstrip(), markup=False, highlight=False
+        client.get_text(f"/projects/{slug}/context").rstrip(),
+        markup=False,
+        highlight=False,
+        soft_wrap=True,
     )
 
 
-def handoff(
-    action: Annotated[
-        str | None, typer.Argument(help="`show` prints a saved hand-off and the current brief.")
-    ] = None,
-    stdin: Annotated[bool, typer.Option("--stdin", help="Read the checkpoint from stdin.")] = False,
-    latest: Annotated[
-        bool, typer.Option("--latest", help="With show: the newest (default).")
-    ] = False,
-    session_id: Annotated[
-        int | None, typer.Option("--id", help="With show: this hand-off's session id.")
-    ] = None,
-    p: Annotated[str | None, typer.Option("-p", "--project", help="Project slug.")] = None,
-) -> None:
-    """Save a checkpoint (--stdin) or load one (`show`) for a fresh session."""
-    if action == "show":
-        _ = latest  # the default; accepted so the command reads naturally
-        _show_handoff(project.resolve_slug(p), session_id)
+def _pull(slug: str, ref: str | None, session_id: int | None) -> None:
+    client = api.client()
+    if session_id is not None:
+        resp = client.request("GET", f"/sessions/{session_id}", allow=(404,))
+        if resp.status_code == 404 or resp.json().get("kind") != "handoff":
+            fail(f"No hand-off #{session_id}.")
+        found = resp.json()
+        if found.get("short_id"):
+            # Re-read through the project's hand-offs: scopes it to this project (as before)
+            # and adds the "newer" count.
+            resp = client.request(
+                "GET", f"/projects/{slug}/handoffs/{found['short_id']}", allow=(404,)
+            )
+            if resp.status_code == 404:
+                fail(f"No hand-off #{session_id}.")
+            found = resp.json()
+        _print_handoff(slug, found, str(found.get("short_id") or f"#{found['id']}"))
         return
-    if action is not None:
-        fail(f"Unknown action '{action}'.", "Use `sqr handoff show` or `sqr handoff --stdin`.")
-    if not stdin:
-        fail("Pipe the checkpoint in.", 'Use: echo "..." | sqr handoff --stdin')
+    path = f"/projects/{slug}/handoffs/{ref}" if ref else f"/projects/{slug}/handoffs/latest"
+    resp = client.request("GET", path, allow=(404, 409))
+    if resp.status_code == 404:
+        if ref:
+            fail(f"No hand-off {ref}.")
+        console.print("No hand-offs for this project yet. Start cold, or save one with /handoff.")
+        return
+    if resp.status_code == 409:
+        from sqr.api import _detail
+
+        fail(_detail(resp))
+    found = resp.json()
+    _print_handoff(slug, found, str(found.get("short_id") or f"#{found['id']}"))
+
+
+def _log(slug: str, n: int) -> None:
+    from sqr.commands import _fmt
+
+    items = api.client().get(f"/projects/{slug}/handoffs", limit=n)
+    if not items:
+        console.print("No hand-offs for this project yet. Save one with /handoff.")
+        return
+    for i, s in enumerate(items):
+        text = (s.get("summary_md") or s.get("note") or "").strip()
+        first = next(
+            (
+                ln.strip()
+                for ln in text.splitlines()
+                if ln.strip() and not ln.strip().startswith("#")
+            ),
+            "",
+        ) or _fmt.first_line(text)
+        if len(first) > 70:
+            first = first[:69].rstrip() + "…"
+        ident = str(s.get("short_id") or f"#{s['id']}")
+        line = f"{ident}  {_local_dt(s)}  {_device(s)}  {first}"
+        if i == 0:
+            line += "  (latest)"
+        console.print(line, markup=False, highlight=False, soft_wrap=True)
+
+
+def _push(slug: str) -> None:
     text = sys.stdin.read().strip()
     if not text:
         fail("The checkpoint is empty.")
-    slug = project.resolve_slug(p)
     cwd = Path.cwd().resolve()
     entry = paths.read_json(paths.state_path()).get(str(cwd))
     claude_sid = entry.get("session_id") if isinstance(entry, dict) else None
-    api.client().post(
+    created = api.client().post(
         f"/projects/{slug}/sessions",
         {
             "kind": "handoff",
@@ -168,7 +237,49 @@ def handoff(
             "cwd": str(cwd),
         },
     )
-    ok("Checkpoint stashed. Run /clear to start fresh; the next session gets it in its brief.")
+    sid = created.get("short_id") if isinstance(created, dict) else None
+    if sid:
+        ok(
+            f"Hand-off {sid} saved. In a new session run: /handoff-pull {sid} "
+            "(or /handoff-pull for the latest)",
+            soft_wrap=True,
+        )
+    else:
+        ok("Checkpoint stashed. Run /clear to start fresh; the next session gets it in its brief.")
+
+
+def handoff(
+    action: Annotated[
+        str | None,
+        typer.Argument(help="`push` (or --stdin), `pull [ref]`, `log`; `show` = pull."),
+    ] = None,
+    ref: Annotated[str | None, typer.Argument(help="With pull/show: a hand-off id.")] = None,
+    stdin: Annotated[bool, typer.Option("--stdin", help="Read the checkpoint from stdin.")] = False,
+    latest: Annotated[
+        bool, typer.Option("--latest", help="With show: the newest (default).")
+    ] = False,
+    session_id: Annotated[
+        int | None, typer.Option("--id", help="With show: this hand-off's numeric session id.")
+    ] = None,
+    n: Annotated[int, typer.Option("-n", help="With log: how many to list.")] = 20,
+    p: Annotated[str | None, typer.Option("-p", "--project", help="Project slug.")] = None,
+) -> None:
+    """Hand-offs, like git commits: `push` saves one, `pull` loads one, `log` lists them."""
+    if action in ("pull", "show"):
+        _ = latest  # the default; accepted so `show --latest` reads naturally
+        _pull(project.resolve_slug(p), None if latest else ref, session_id)
+        return
+    if action == "log":
+        _log(project.resolve_slug(p), n)
+        return
+    if action not in (None, "push"):
+        fail(
+            f"Unknown action '{action}'.",
+            "Use `sqr handoff push --stdin`, `pull [id]` or `log`.",
+        )
+    if not stdin:
+        fail("Pipe the checkpoint in.", 'Use: echo "..." | sqr handoff push --stdin')
+    _push(project.resolve_slug(p))
 
 
 def register(app: typer.Typer) -> None:

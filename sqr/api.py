@@ -51,6 +51,7 @@ class Api:
         *,
         json: Any = None,
         params: dict[str, Any] | None = None,
+        allow: tuple[int, ...] = (),
     ) -> httpx.Response:
         url = f"{self.base_url}{path}"
         try:
@@ -65,7 +66,7 @@ class Api:
             )
         except httpx.HTTPError as e:
             fail(f"Request to {self.base_url} failed: {e.__class__.__name__}.")
-        if resp.status_code >= 400:
+        if resp.status_code >= 400 and resp.status_code not in allow:
             self._raise(resp)
         return resp
 

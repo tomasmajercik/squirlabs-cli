@@ -9,9 +9,10 @@ Done, In progress, Next, Open questions.
 Then save it by piping it into sqr with a heredoc:
 
 ```
-sqr handoff --stdin <<'SQR_EOF'
+sqr handoff push --stdin <<'SQR_EOF'
 <the checkpoint>
 SQR_EOF
 ```
 
-When that succeeds, tell me to run /clear. The next session will start with this checkpoint.
+When that succeeds, tell me to run /clear (or open a new Claude Code session) and then
+`/handoff-pull <id>`, using the id that the command printed.

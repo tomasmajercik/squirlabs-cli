@@ -23,7 +23,7 @@ Check it worked with `sqr --version`.
 
 ```
 sqr login                  # opens the browser to pair this machine with your account
-sqr install                # Claude Code hooks + the /checkin /checkout /handoff commands
+sqr install                # Claude Code hooks + the /checkin /checkout /handoff /handoff-pull commands
 cd <your project>
 sqr init                   # link this folder to a project
 claude
@@ -34,6 +34,13 @@ Inside Claude Code:
 - `/checkin` shows where you left off: last time, open questions, the next step.
 - `/checkout` wraps up the session in the background (summary, board changes, next step).
 - `/handoff` saves a checkpoint so a fresh session (after `/clear`) can continue from it.
+- `/handoff-pull` loads a hand-off into the current session.
+
+Hand-offs work like git commits:
+
+- `/handoff` = push: stores a checkpoint plus a board snapshot and prints a short id.
+- `/handoff-pull` = pull the latest; `/handoff-pull <id>` = pull that one.
+- `sqr handoff log` lists them (`sqr handoff pull [id]` does the same from a shell).
 
 ## Updating
 

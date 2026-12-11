@@ -182,7 +182,7 @@ def test_install_updates_outdated_managed_command(run: Run) -> None:
     target.parent.mkdir(parents=True)
     target.write_text("<!-- sqr:managed -->\nold version\n")
     assert run("install").exit_code == 0
-    assert "sqr handoff show --latest" in target.read_text()
+    assert "sqr handoff pull" in target.read_text()
 
 
 # --- refresh / is_outdated -------------------------------------------------------------
@@ -250,3 +250,16 @@ def test_is_outdated_false_when_not_installed_or_current(run: Run) -> None:
     run("install")
     assert install.is_installed()
     assert not install.is_outdated()
+
+
+def test_handoff_pull_command_installed_refreshed_removed(run: Run) -> None:
+    assert run("install").exit_code == 0
+    pull = paths.claude_dir() / "commands" / "handoff-pull.md"
+    assert pull.exists() and "sqr handoff pull $ARGUMENTS" in pull.read_text()
+    assert "Bash(sqr:*)" in pull.read_text()
+    pull.unlink()  # an old install that predates the file
+    assert install.is_outdated()
+    assert run("install", "--refresh").exit_code == 0
+    assert pull.exists() and not install.is_outdated()
+    assert run("uninstall").exit_code == 0
+    assert not pull.exists()

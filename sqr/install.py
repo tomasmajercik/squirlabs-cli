@@ -11,7 +11,7 @@ from typing import Any
 from sqr import paths
 
 MARKER = "<!-- sqr:managed -->"
-COMMAND_NAMES = ("checkin", "checkout", "handoff")
+COMMAND_NAMES = ("checkin", "checkout", "handoff", "handoff-pull")
 
 # (event, matcher, command, timeout)
 HOOK_SPECS: list[tuple[str, str, str, int | None]] = [
@@ -215,7 +215,7 @@ def is_installed() -> bool:
 
 
 def is_outdated() -> bool:
-    """Installed, but a spec hook is missing or a managed command file differs from its template.
+    """Installed, but a spec hook is missing or a managed command file is missing or differs.
 
     Cheap (a few small file reads) and never raises.
     """
@@ -229,7 +229,9 @@ def is_outdated() -> bool:
         folder = paths.claude_dir() / "commands"
         for name in COMMAND_NAMES:
             target = folder / f"{name}.md"
-            if _is_ours(target) and target.read_text(encoding="utf-8") != _template(name):
+            if not target.exists() or (
+                _is_ours(target) and target.read_text(encoding="utf-8") != _template(name)
+            ):
                 return True
         return False
     except Exception:

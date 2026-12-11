@@ -10,7 +10,7 @@ Here is the current check-in for this project:
 Walk me through it in chat, one thing at a time:
 
 1. If the check-in shows "Hand-off available", first ask me whether to load that hand-off into
-   this session. If yes, run `sqr handoff show --latest` and treat its output as your working
+   this session. If yes, run `sqr handoff pull` and treat its output as your working
    context. If no, start cold.
 2. Briefly say where we left off and what the agent did since the last check-in.
 3. Ask me each open question. Record my answer with `sqr --as-me answer <task> "<answer>"`.

@@ -146,9 +146,12 @@ def render_screen(data: dict[str, Any]) -> list[RenderableType]:
 
     offer = data.get("handoff_offer")
     if offer:
-        out.append(Text(f"HAND-OFF AVAILABLE ({last_time_header(offer)})", style="bold"))
+        sid = f" {offer['short_id']}" if offer.get("short_id") else ""
+        out.append(Text(f"HAND-OFF AVAILABLE{sid} ({last_time_header(offer)})", style="bold"))
         out.extend(Text(f"  {ln}") for ln in handoff_head(offer))
-        out.append(Text("  Load it in a fresh session: sqr handoff show --latest", style="dim"))
+        out.append(
+            Text("  Load it: sqr handoff pull (or /handoff-pull in Claude Code)", style="dim")
+        )
         out.append(Text(""))
     since = data.get("sessions_since_checkin") or []
     if since:
@@ -234,7 +237,9 @@ def render_md(data: dict[str, Any], slug: str) -> str:
         lines.append("- No check-out yet.")
     offer = data.get("handoff_offer")
     if offer:
-        lines += ["", "## Hand-off available", f"- {last_time_header(offer)}"]
+        sid = f", id {offer['short_id']}" if offer.get("short_id") else ""
+        lines += ["", "## Hand-off available", f"- {last_time_header(offer)}{sid}"]
+        lines.append("- Load it: sqr handoff pull (or /handoff-pull in Claude Code)")
         lines += [f"  > {ln}" for ln in handoff_head(offer)]
     since = data.get("sessions_since_checkin") or []
     if since:
