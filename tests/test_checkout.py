@@ -119,7 +119,8 @@ def test_prompt_has_rules_note_and_ids() -> None:
         "USER: hello",
     )
     assert "## How to work with sqr" in prompt
-    assert "Never to done." in prompt
+    assert "Never to done." not in prompt
+    assert "mv <id> done" in prompt
     assert "left off at 3.14 {{BRIEF}}" in prompt
     assert "5 | todo | 2 | Do thing" in prompt
     assert "2 | active | Sub" in prompt
@@ -212,7 +213,7 @@ def test_worker_ok_applies_everything(
         int(str(c.request.url).rsplit("/", 1)[1]): json.loads(c.request.content)
         for c in r["task_patch"].calls
     }
-    assert patches[1] == {"column": "validation"}
+    assert patches[1] == {"column": "done"}
     assert patches[2] == {"notes_md": "old\n\nUse the lecture method"}
     assert 3 not in patches and 999 not in patches  # decision move skipped; unknown id skipped
     assert bodies(r["ask"]) == [{"question": "Textbook method or lecture method?"}]
@@ -351,6 +352,7 @@ def test_checkout_command(
         "status": "processing",
         "note": "left off here",
         "claude_session_id": "S9",
+        "cwd": str(home.resolve()),
     }
     jobf = paths.read_json(checkout.job_path(42))
     assert jobf["slug"] == "maths" and jobf["note"] == "left off here"

@@ -52,7 +52,22 @@ def _cache_file(slug: str) -> Path:
     return paths.cache_dir() / f"{slug}.md"
 
 
-def _fetch_brief(slug: str) -> str | None:
+def _title_file(slug: str) -> Path:
+    return paths.cache_dir() / f"{slug}.title"
+
+
+def _cached_title(slug: str) -> str | None:
+    try:
+        text = _title_file(slug).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return text or None
+
+
+def _fetch_brief(slug: str) -> tuple[str, str | None] | None:
+    """(brief, session title or None). The title header may be absent on old servers."""
+    from urllib.parse import unquote
+
     import httpx
 
     from sqr import config
@@ -67,7 +82,9 @@ def _fetch_brief(slug: str) -> str | None:
     )
     if resp.status_code != 200:
         return None
-    return resp.text
+    raw = resp.headers.get("X-Sqr-Session-Title")
+    title = " ".join(unquote(raw).split()) if raw else ""
+    return resp.text, (title or None)
 
 
 def _cached_brief(slug: str) -> str | None:
@@ -82,11 +99,11 @@ def _cached_brief(slug: str) -> str | None:
     return f"(sqr: server unreachable, showing the cached brief from {day})\n{text}"
 
 
-def _fetch_total(slug: str) -> str | None:
+def _fetch_total(slug: str) -> tuple[str, str | None] | None:
     """_fetch_brief under a hard wall-clock cap (httpx timeouts apply per phase, not in total)."""
     import threading
 
-    box: list[str | None] = []
+    box: list[tuple[str, str | None] | None] = []
 
     def work() -> None:
         try:
@@ -109,18 +126,52 @@ def _session_start(payload: dict[str, Any]) -> None:
     # before SessionEnd fires. ended_at and other fields are kept.
     with contextlib.suppress(Exception):
         _record(cwd, payload, started_at=_now())
-    brief = _fetch_total(slug)
-    if brief is None:
+    fetched = _fetch_total(slug)
+    title: str | None
+    if fetched is None:
         brief = _cached_brief(slug)
+        title = _cached_title(slug)
     else:
+        brief, title = fetched
         try:
             cache = _cache_file(slug)
             cache.parent.mkdir(parents=True, exist_ok=True)
             cache.write_text(brief, encoding="utf-8")
+            if title:
+                _title_file(slug).write_text(title, encoding="utf-8")
         except OSError:
             pass
-    if brief:
-        sys.stdout.write(brief if brief.endswith("\n") else brief + "\n")
+    if not brief:
+        return
+    text = brief if brief.endswith("\n") else brief + "\n"
+    if payload.get("source") == "startup" and title and not payload.get("session_title"):
+        # Decision 27: name the chat (same effect as /rename) unless the user already did.
+        out = {
+            "hookSpecificOutput": {
+                "hookEventName": "SessionStart",
+                "additionalContext": text,
+                "sessionTitle": title,
+            }
+        }
+        sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
+        return
+    sys.stdout.write(text)
+
+
+def _user_prompt_submit(payload: dict[str, Any]) -> None:
+    prompt = payload.get("prompt")
+    if not isinstance(prompt, str) or not prompt.strip().startswith("/checkin"):
+        return
+    if payload.get("session_title"):
+        return
+    slug = safe_linked_slug(_hook_dir(payload).resolve())
+    if slug is None:
+        return
+    title = _cached_title(slug)
+    if not title:
+        return
+    out = {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "sessionTitle": title}}
+    sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
 
 
 def _brief_lines(slug: str, *markers: str) -> list[str]:
@@ -167,6 +218,7 @@ _HOOKS = {
     "session-start": _session_start,
     "pre-compact": _pre_compact,
     "session-end": _session_end,
+    "user-prompt-submit": _user_prompt_submit,
 }
 
 

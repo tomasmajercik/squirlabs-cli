@@ -80,6 +80,7 @@ def checkout_cmd(
             "status": "processing",
             "note": note.strip(),
             "claude_session_id": claude_sid,
+            "cwd": str(cwd),
         },
     )
     sid = int(created["id"])
@@ -95,11 +96,59 @@ def worker_cmd(session_id: Annotated[int, typer.Argument()]) -> None:
         raise typer.Exit(1)
 
 
+def _show_handoff(slug: str, session_id: int | None) -> None:
+    """Print a hand-off checkpoint, then the current brief (which ends with the rules)."""
+    from sqr.checkin_view import session_when
+
+    client = api.client()
+    found: dict[str, Any] | None
+    if session_id is not None:
+        # Look it up among this project's hand-offs: an unknown id (or another project's
+        # session) gets the friendly message below instead of a 404 exit.
+        listed = client.get(f"/projects/{slug}/sessions", kind="handoff", limit=200)
+        found = next((s for s in listed if s.get("id") == session_id), None)
+    else:
+        listed = client.get(f"/projects/{slug}/sessions", kind="handoff", limit=1)
+        found = listed[0] if listed else None
+    if found is None:
+        what = f"hand-off #{session_id}" if session_id is not None else "hand-off"
+        console.print(f"No {what} for this project yet. Start cold, or save one with /handoff.")
+        return
+    bits = [f"Hand-off #{found['id']}", session_when(found)]
+    if found.get("agent_name"):
+        bits.append(str(found["agent_name"]))
+    console.print(" · ".join(bits), markup=False)
+    console.print()
+    text = (found.get("summary_md") or found.get("note") or "").strip()
+    console.print(text or "(empty checkpoint)", markup=False, highlight=False)
+    console.print()
+    console.print("---", markup=False)
+    console.print()
+    console.print(
+        client.get_text(f"/projects/{slug}/context").rstrip(), markup=False, highlight=False
+    )
+
+
 def handoff(
+    action: Annotated[
+        str | None, typer.Argument(help="`show` prints a saved hand-off and the current brief.")
+    ] = None,
     stdin: Annotated[bool, typer.Option("--stdin", help="Read the checkpoint from stdin.")] = False,
+    latest: Annotated[
+        bool, typer.Option("--latest", help="With show: the newest (default).")
+    ] = False,
+    session_id: Annotated[
+        int | None, typer.Option("--id", help="With show: this hand-off's session id.")
+    ] = None,
     p: Annotated[str | None, typer.Option("-p", "--project", help="Project slug.")] = None,
 ) -> None:
-    """Save a checkpoint so the next (cleared) session starts from it."""
+    """Save a checkpoint (--stdin) or load one (`show`) for a fresh session."""
+    if action == "show":
+        _ = latest  # the default; accepted so the command reads naturally
+        _show_handoff(project.resolve_slug(p), session_id)
+        return
+    if action is not None:
+        fail(f"Unknown action '{action}'.", "Use `sqr handoff show` or `sqr handoff --stdin`.")
     if not stdin:
         fail("Pipe the checkpoint in.", 'Use: echo "..." | sqr handoff --stdin')
     text = sys.stdin.read().strip()
@@ -116,6 +165,7 @@ def handoff(
             "status": "ready",
             "summary_md": text,
             "claude_session_id": claude_sid,
+            "cwd": str(cwd),
         },
     )
     ok("Checkpoint stashed. Run /clear to start fresh; the next session gets it in its brief.")

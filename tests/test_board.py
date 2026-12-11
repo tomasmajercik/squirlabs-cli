@@ -1,6 +1,7 @@
 """board."""
 
 from collections.abc import Callable
+from typing import Any
 
 import httpx
 import pytest
@@ -81,3 +82,20 @@ def test_board_no_project(run: Run) -> None:
     r = run("board")
     assert r.exit_code == 1
     assert "No project linked" in r.stderr
+
+
+def test_board_marks_verified_done(
+    respx_mock: respx.MockRouter, run: Any, linked: Any, logged_in: None
+) -> None:
+    linked("maths")
+    base = {"project_id": 1, "subgoal_id": None, "notes_md": "", "position": 0}
+    respx_mock.get(f"{API_URL}/projects/maths/tasks").respond(
+        200,
+        json=[
+            {**base, "id": 1, "title": "A", "column": "done", "verified_at": "2026-12-11"},
+            {**base, "id": 2, "title": "B", "column": "done", "verified_at": None},
+        ],
+    )
+    respx_mock.get(f"{API_URL}/projects/maths/subgoals").respond(200, json=[])
+    out = run("board").stdout
+    assert out.count("✓ verified") == 1

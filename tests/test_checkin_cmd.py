@@ -323,3 +323,28 @@ def test_last_time_skips_markdown_heading(respx_mock: respx.MockRouter, run: Run
     assert "Summary: Finished 3.10 to 3.13." in md and "## Done" not in md
     screen = run("checkin", "maths", input="\n\n\nq\n").stdout
     assert "Finished 3.10 to 3.13." in screen and "## Done" not in screen
+
+
+def test_md_shows_handoff_offer_and_recent_sessions(
+    respx_mock: respx.MockRouter, run: Any, linked: Any
+) -> None:
+    linked("maths")
+    offer = session(id=9, kind="handoff", note="", summary_md="l1\nl2\nl3\nl4\nl5\nl6 hidden")
+    since = [session(id=9, kind="handoff", note="pause"), session(id=8, note="earlier")]
+    mock_get(respx_mock, checkin_data(handoff_offer=offer, sessions_since_checkin=since))
+    mock_complete(respx_mock)
+    out = run("checkin", "maths", "--md").stdout
+    assert "## Hand-off available" in out and "l5" in out and "l6 hidden" not in out
+    assert "laptop" in out
+    assert out.index("## Hand-off available") < out.index("## Heading to")
+    assert "- handoff · " in out and '"pause"' in out and "- checkout · " in out
+
+
+def test_md_old_server_without_new_fields(
+    respx_mock: respx.MockRouter, run: Any, linked: Any
+) -> None:
+    linked("maths")
+    mock_get(respx_mock, checkin_data())
+    mock_complete(respx_mock)
+    out = run("checkin", "maths", "--md").stdout
+    assert "Hand-off available" not in out and "Sessions since" not in out

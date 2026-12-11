@@ -283,9 +283,6 @@ def apply_result(
 
     for ch in result.task_changes:
         column = ch.column
-        if column == "done":
-            # DECISION: agents cannot move to done, so a "done" from the model becomes validation.
-            column = "validation"
         if ch.op == "add":
             if not ch.title or not ch.title.strip():
                 done(False, "add without title")

@@ -12,7 +12,10 @@ from sqr.ui import console, header
 
 def _card(task: dict[str, Any]) -> None:
     console.print(f"  [cyan]#{task['id']}[/cyan] ", end="")
-    console.print(task["title"], markup=False)
+    console.print(task["title"], markup=False, end="")
+    if task["column"] == "done" and task.get("verified_at"):
+        console.print("  ✓ verified", style="dim", end="")
+    console.print()
     if task["column"] == "decision" and task.get("question_md"):
         console.print("      ? ", style="yellow", end="")
         console.print(_fmt.first_line(task["question_md"]), markup=False)

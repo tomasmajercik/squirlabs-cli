@@ -212,3 +212,27 @@ def test_show_lists_events(respx_mock: respx.MockRouter, run: Run) -> None:
     assert "31" in out and "laptop" in out and "todo → validation" in out
     assert "you" in out and "added" in out
     assert "(undone)" in out
+
+
+def test_verify_uses_owner_token_and_undo(respx_mock: respx.MockRouter, run: Run) -> None:
+    route = respx_mock.patch(f"{API_URL}/tasks/12").mock(
+        return_value=httpx.Response(200, json=_task(column="done", verified_at="2026-12-11"))
+    )
+    r = run("task", "verify", "12")
+    assert r.exit_code == 0, r.stderr
+    assert "verified" in r.stdout
+    req = route.calls.last.request
+    assert json.loads(req.content) == {"verified": True}
+    assert req.headers["authorization"] == f"Bearer {OWNER_TOKEN}"
+    r = run("task", "verify", "#12", "--undo")
+    assert r.exit_code == 0, r.stderr
+    assert json.loads(route.calls.last.request.content) == {"verified": False}
+
+
+def test_show_marks_verified_done(respx_mock: respx.MockRouter, run: Run) -> None:
+    respx_mock.get(f"{API_URL}/tasks/12").mock(
+        return_value=httpx.Response(
+            200, json={**_task(column="done", verified_at="2026-12-11"), "events": []}
+        )
+    )
+    assert "✓ verified" in run("task", "show", "12").stdout

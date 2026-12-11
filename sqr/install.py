@@ -18,6 +18,7 @@ HOOK_SPECS: list[tuple[str, str, str, int | None]] = [
     ("SessionStart", "startup|resume|clear", "sqr hook session-start", 10),
     ("PreCompact", "*", "sqr hook pre-compact", None),
     ("SessionEnd", "*", "sqr hook session-end", None),
+    ("UserPromptSubmit", "", "sqr hook user-prompt-submit", None),  # no matcher
 ]
 
 
@@ -45,13 +46,18 @@ def _entry(command: str, timeout: int | None) -> dict[str, Any]:
     return entry
 
 
+def _group(matcher: str, command: str, timeout: int | None) -> dict[str, Any]:
+    group: dict[str, Any] = {"hooks": [_entry(command, timeout)]}
+    if matcher:  # events like UserPromptSubmit take no matcher
+        group = {"matcher": matcher, **group}
+    return group
+
+
 def hook_fragment() -> dict[str, Any]:
     """The `{"hooks": {...}}` object that install merges."""
     hooks: dict[str, Any] = {}
     for event, matcher, command, timeout in HOOK_SPECS:
-        hooks.setdefault(event, []).append(
-            {"matcher": matcher, "hooks": [_entry(command, timeout)]}
-        )
+        hooks.setdefault(event, []).append(_group(matcher, command, timeout))
     return {"hooks": hooks}
 
 
@@ -129,7 +135,7 @@ def _merge_hooks(settings: dict[str, Any]) -> bool:
             raise InstallError(f"`hooks.{event}` is not a list. Nothing was changed.")
         if any(command in _group_commands(g) for g in groups):
             continue
-        groups.append({"matcher": matcher, "hooks": [_entry(command, timeout)]})
+        groups.append(_group(matcher, command, timeout))
         changed = True
     return changed
 

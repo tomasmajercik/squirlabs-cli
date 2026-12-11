@@ -18,8 +18,9 @@ BRIEF = "# maths\n\n## Top goal\nPass the final\n\n## Active sub-goal\nLinear al
 
 
 class Server:
-    def __init__(self, delay: float = 0.0) -> None:
+    def __init__(self, delay: float = 0.0, title: str | None = None) -> None:
         self.delay = delay
+        self.title = title
         self.hits: list[str] = []
         outer = self
 
@@ -31,6 +32,8 @@ class Server:
                 try:
                     self.send_response(200)
                     self.send_header("Content-Type", "text/markdown")
+                    if outer.title is not None:
+                        self.send_header("X-Sqr-Session-Title", outer.title)
                     self.send_header("Content-Length", str(len(body)))
                     self.end_headers()
                     self.wfile.write(body)
@@ -53,8 +56,8 @@ class Server:
 def serve() -> Iterator[Callable[..., Server]]:
     servers: list[Server] = []
 
-    def _serve(delay: float = 0.0) -> Server:
-        s = Server(delay)
+    def _serve(delay: float = 0.0, title: str | None = None) -> Server:
+        s = Server(delay, title)
         servers.append(s)
         return s
 
@@ -245,3 +248,68 @@ def test_typer_hook_command(home: Path, project: Path) -> None:
     r = CliRunner().invoke(app, ["hook", "session-end"], input=payload(project))
     assert r.exit_code == 0
     assert str(project.resolve()) in state()
+
+
+TITLE = "maths \u00b7 Linear algebra"
+QUOTED = "maths%20%C2%B7%20Linear%20algebra"
+
+
+def test_session_start_startup_sets_title(
+    home: Path, project: Path, serve: Callable[..., Server]
+) -> None:
+    point_config(serve(title=QUOTED).url)
+    proc, _ = hook("session-start", payload(project, source="startup"), home)
+    assert proc.returncode == 0
+    out = json.loads(proc.stdout)["hookSpecificOutput"]
+    assert out["hookEventName"] == "SessionStart"
+    assert out["additionalContext"] == BRIEF
+    assert out["sessionTitle"] == TITLE
+    assert (paths.cache_dir() / "maths.title").read_text() == TITLE
+
+
+def test_session_start_keeps_plain_text_otherwise(
+    home: Path, project: Path, serve: Callable[..., Server]
+) -> None:
+    point_config(serve(title=QUOTED).url)
+    for extra in ({"source": "resume"}, {"source": "startup", "session_title": "mine"}, {}):
+        proc, _ = hook("session-start", payload(project, **extra), home)
+        assert proc.stdout == BRIEF
+    # old server without the header: plain text even on startup
+    point_config(serve().url)
+    proc, _ = hook("session-start", payload(project, source="startup"), home)
+    assert proc.stdout == BRIEF
+
+
+def test_user_prompt_submit_names_session_on_checkin(
+    home: Path, project: Path, serve: Callable[..., Server]
+) -> None:
+    server = serve(title=QUOTED)
+    point_config(server.url)
+    hook("session-start", payload(project, source="resume"), home)  # fills the cache
+    server.hits.clear()
+    proc, _ = hook("user-prompt-submit", payload(project, prompt="  /checkin now"), home)
+    assert proc.returncode == 0
+    out = json.loads(proc.stdout)["hookSpecificOutput"]
+    assert out == {"hookEventName": "UserPromptSubmit", "sessionTitle": TITLE}
+    assert not server.hits  # no network call
+    for extra in ({"prompt": "hello"}, {"prompt": "/checkin", "session_title": "mine"}, {}):
+        proc, _ = hook("user-prompt-submit", payload(project, **extra), home)
+        assert (proc.returncode, proc.stdout) == (0, "")
+
+
+def test_user_prompt_submit_silent_unlinked_headless_and_uncached(
+    home: Path, project: Path
+) -> None:
+    point_config("http://127.0.0.1:1")
+    plain = home / "plain"
+    plain.mkdir()
+    proc, _ = hook("user-prompt-submit", payload(plain, prompt="/checkin"), home)
+    assert (proc.returncode, proc.stdout, proc.stderr) == (0, "", "")
+    proc, _ = hook("user-prompt-submit", payload(project, prompt="/checkin"), home)
+    assert (proc.returncode, proc.stdout) == (0, "")  # no cached title
+    paths.cache_dir().mkdir(parents=True, exist_ok=True)
+    (paths.cache_dir() / "maths.title").write_text(TITLE)
+    proc, _ = hook(
+        "user-prompt-submit", payload(project, prompt="/checkin"), home, SQR_HEADLESS="1"
+    )
+    assert (proc.returncode, proc.stdout) == (0, "")

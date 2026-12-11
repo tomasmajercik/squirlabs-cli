@@ -41,6 +41,21 @@ def last_time_header(session: dict[str, Any]) -> str:
     return ", ".join(bits)
 
 
+def _session_line(s: dict[str, Any]) -> str:
+    bits = [str(s.get("kind", "?")), session_when(s)]
+    if s.get("agent_name"):
+        bits.append(str(s["agent_name"]))
+    line = " · ".join(bits)
+    if s.get("note"):
+        line += f': "{_fmt.first_line(s["note"])}"'
+    return line
+
+
+def handoff_head(offer: dict[str, Any], n: int = 5) -> list[str]:
+    text = (offer.get("summary_md") or offer.get("note") or "").strip()
+    return [ln for ln in text.splitlines() if ln.strip()][:n]
+
+
 def visible_events(data: dict[str, Any]) -> list[dict[str, Any]]:
     """Agent events that can still be undone, oldest first."""
     events = [e for e in data.get("agent_events", []) if not e.get("undone_at")]
@@ -129,6 +144,18 @@ def render_screen(data: dict[str, Any]) -> list[RenderableType]:
         out.append(Text("  A check-out is still processing…", style="dim"))
     out.append(Text(""))
 
+    offer = data.get("handoff_offer")
+    if offer:
+        out.append(Text(f"HAND-OFF AVAILABLE ({last_time_header(offer)})", style="bold"))
+        out.extend(Text(f"  {ln}") for ln in handoff_head(offer))
+        out.append(Text("  Load it in a fresh session: sqr handoff show --latest", style="dim"))
+        out.append(Text(""))
+    since = data.get("sessions_since_checkin") or []
+    if since:
+        out.append(Text("SINCE LAST CHECK-IN", style="bold"))
+        out.extend(Text(f"  {_session_line(x)}") for x in since)
+        out.append(Text(""))
+
     heading = data["heading"]
     line = Text("HEADING TO  ", style="bold")
     line.append(heading.get("top_goal_first_line") or "(no top goal yet)")
@@ -205,6 +232,14 @@ def render_md(data: dict[str, Any], slug: str) -> str:
             lines.append(f'- Your note: "{ready["note"]}"')
     else:
         lines.append("- No check-out yet.")
+    offer = data.get("handoff_offer")
+    if offer:
+        lines += ["", "## Hand-off available", f"- {last_time_header(offer)}"]
+        lines += [f"  > {ln}" for ln in handoff_head(offer)]
+    since = data.get("sessions_since_checkin") or []
+    if since:
+        lines += ["", "## Sessions since the last check-in"]
+        lines += [f"- {_session_line(x)}" for x in since]
     lines += [
         "",
         "## Heading to",

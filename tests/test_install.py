@@ -85,7 +85,12 @@ def test_round_trip(run: Run) -> None:
 def test_install_creates_missing_settings_and_uninstall_cleans_up(run: Run) -> None:
     assert run("install").exit_code == 0
     assert not backups()
-    assert set(load()["hooks"]) == {"SessionStart", "PreCompact", "SessionEnd"}
+    assert set(load()["hooks"]) == {
+        "SessionStart",
+        "PreCompact",
+        "SessionEnd",
+        "UserPromptSubmit",
+    }
     for name in install.COMMAND_NAMES:
         assert install.MARKER in (paths.claude_dir() / "commands" / f"{name}.md").read_text()
     assert run("uninstall").exit_code == 0
@@ -161,3 +166,20 @@ def test_uninstall_without_changes_does_not_rewrite(run: Run) -> None:
     assert run("uninstall").exit_code == 0
     assert settings_file().read_text() == text
     assert not backups()
+
+
+def test_user_prompt_submit_hook_installed_without_matcher_and_removed(run: Run) -> None:
+    seed()
+    assert run("install").exit_code == 0
+    group = load()["hooks"]["UserPromptSubmit"][0]
+    assert group == {"hooks": [{"type": "command", "command": "sqr hook user-prompt-submit"}]}
+    assert run("uninstall").exit_code == 0
+    assert "UserPromptSubmit" not in load().get("hooks", {})
+
+
+def test_install_updates_outdated_managed_command(run: Run) -> None:
+    target = paths.claude_dir() / "commands" / "checkin.md"
+    target.parent.mkdir(parents=True)
+    target.write_text("<!-- sqr:managed -->\nold version\n")
+    assert run("install").exit_code == 0
+    assert "sqr handoff show --latest" in target.read_text()

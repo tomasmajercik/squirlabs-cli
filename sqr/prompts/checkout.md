@@ -7,7 +7,7 @@ Do NOT use any tools. Do not read files or run commands. Everything you need is 
 Keep the board live: the user watches it while you work.
 - Starting a task: `sqr task mv <id> in_progress` first.
 - Work with no task yet: `sqr task add "..." -c in_progress` before you start.
-- Finished: `sqr task mv <id> validation`. Never to done.
+- Finished: `sqr task mv <id> done`. Use `validation` only when the user must check the work.
 - Blocked: `sqr task mv <id> issue` and `sqr task edit <id> --blocker "..."`.
 - Never wait for the user. If only they can decide, run `sqr ask <task> "question"` and continue with another task.
 - Goal or sub-goal changes: `sqr propose ...` with a reason. Never edit them otherwise.
@@ -54,7 +54,7 @@ Rules:
 - "task_changes": only real changes that happened or are clearly implied by the session. Use an
   empty list when nothing changed. Use existing task ids from the board above; never invent ids.
   Valid columns: ideas, todo, in_progress, decision, issue, validation, done.
-  Never move a task to "done": a finished task goes to "validation".
+  A finished task goes to "done". Use "validation" only when the user must check the work.
   Use "add" for new work that came up. Each added task must serve the active sub-goal (set
   "subgoal_id"), or say why not in its notes.
 - "questions": only for things that only the user can decide. Each refers to an existing task id.

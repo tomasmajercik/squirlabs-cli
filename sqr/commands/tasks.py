@@ -106,6 +106,8 @@ def show(
     t = api.client().get(f"/tasks/{tid}")
     console.print(f"[bold]#{t['id']}  {t['title']}[/bold]")
     console.print(f"  column     {_fmt.label(t['column']).lower()}")
+    if t["column"] == "done" and t.get("verified_at"):
+        console.print("  [dim]✓ verified[/dim]")
     console.print(f"  sub-goal   {t['subgoal_id'] if t.get('subgoal_id') is not None else '-'}")
     if t.get("question_md"):
         console.print(f"  question   {t['question_md']}")
@@ -128,6 +130,17 @@ def show(
         console.print(line, end="")
         console.print(_fmt.describe_event(e), markup=False, end="")
         console.print("  [dim](undone)[/dim]" if e.get("undone_at") else "")
+
+
+@task_app.command("verify")
+def verify(
+    task_id: Annotated[str, typer.Argument(metavar="TASK", help="Task id, e.g. 12 or #12.")],
+    undo: Annotated[bool, typer.Option("--undo", help="Remove the verified mark.")] = False,
+) -> None:
+    """Mark a done task as verified (your action: always uses your user token)."""
+    tid = _fmt.parse_task_id(task_id)
+    api.client(as_me_override=True).patch(f"/tasks/{tid}", {"verified": not undo})
+    ok(f"#{tid} is no longer marked verified" if undo else f"#{tid} verified")
 
 
 def register(app: typer.Typer) -> None:
