@@ -1,16 +1,16 @@
 """Shared helpers for the task, question, board and undo commands."""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from sqr.ui import fail
 
-COLUMNS = ["ideas", "todo", "in_progress", "decision", "issue", "validation", "done"]
+COLUMNS = ["ideas", "todo", "decision", "in_progress", "issue", "validation", "done"]
 LABELS = {
     "ideas": "IDEAS",
     "todo": "TODO",
-    "in_progress": "IN PROGRESS",
     "decision": "DECISION",
+    "in_progress": "IN PROGRESS",
     "issue": "ISSUE",
     "validation": "VALIDATION",
     "done": "DONE",
@@ -25,6 +25,44 @@ def parse_task_id(raw: str) -> int:
     return int(text)
 
 
+ASSIGNEES = ["anyone", "agent", "human"]
+
+
+def parse_assignee(raw: str) -> str:
+    key = raw.strip().lower()
+    if key == "you":
+        key = "human"
+    if key not in ASSIGNEES:
+        fail(f"'{raw}' is not a valid --for.", "Use agent, human or anyone.")
+    return key
+
+
+def parse_date(raw: str) -> str:
+    """A date as YYYY-MM-DD (nothing else)."""
+    text = raw.strip()
+    try:
+        if len(text) != 10:
+            raise ValueError
+        return date.fromisoformat(text).isoformat()
+    except ValueError:
+        fail(f"'{raw}' is not a date.", "Use YYYY-MM-DD, e.g. 2027-01-31.")
+
+
+def parse_due(raw: str) -> str | None:
+    """A date, or None for `none` (clears the deadline)."""
+    return None if raw.strip().lower() == "none" else parse_date(raw)
+
+
+def is_overdue(sub: dict[str, Any]) -> bool:
+    due = sub.get("due_on")
+    return bool(due) and sub.get("status") != "done" and due < date.today().isoformat()
+
+
+def assignee_note(task: dict[str, Any]) -> str:
+    """`for you` / `for agent` when a task isn't open to anyone."""
+    return {"human": "for you", "agent": "for agent"}.get(task.get("assignee") or "anyone", "")
+
+
 def parse_column(raw: str) -> str:
     """Accept the 7 column names, case-insensitive, with `-` or space for `_`."""
     key = raw.strip().lower().replace("-", "_").replace(" ", "_")
@@ -35,6 +73,26 @@ def parse_column(raw: str) -> str:
 
 def label(column: str) -> str:
     return LABELS.get(column, column.upper())
+
+
+def option_list(task: dict[str, Any]) -> list[str]:
+    """The answer options of an open question (empty when it has none)."""
+    return [str(o) for o in task.get("question_options") or []]
+
+
+def option_label(task: dict[str, Any], i: int, text: str) -> str:
+    """`2) Use Postgres (recommended)`, i is 1-based."""
+    mark = " (recommended)" if task.get("question_recommended") == i else ""
+    return f"{i}) {text}{mark}"
+
+
+def options_inline(task: dict[str, Any]) -> str:
+    """All options on one line: `1) A (recommended)  2) B`."""
+    return "  ".join(option_label(task, i, o) for i, o in enumerate(option_list(task), 1))
+
+
+def answer_command(task: dict[str, Any], i: int) -> str:
+    return f"sqr --as-me answer {task.get('number') or task.get('id')} --option {i}"
 
 
 def first_line(text: str | None) -> str:
@@ -95,6 +153,7 @@ def describe_event(event: dict[str, Any]) -> str:
         ("title", "title"),
         ("notes_md", "notes"),
         ("subgoal_id", "sub-goal"),
+        ("assignee", "who it is for"),
         ("blocker_md", "blocker"),
         ("question_md", "question"),
     ):

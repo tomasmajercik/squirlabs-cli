@@ -1,15 +1,21 @@
-"""`sqr task add | mv | edit | show`."""
+"""`sqr task add | mv | edit | show | verify`. People type task numbers (#12), never ids."""
 
 from typing import Annotated, Any
 
 import typer
 
-from sqr import api
+from sqr import api, numbers
 from sqr.commands import _fmt
 from sqr.project import resolve_slug
 from sqr.ui import console, fail, ok
 
 task_app = typer.Typer(help="Add, move, edit and inspect tasks.", no_args_is_help=True)
+
+ProjectOpt = Annotated[
+    str | None, typer.Option("--project", "-p", help="Project slug (default: from .sqr).")
+]
+TaskArg = Annotated[str, typer.Argument(metavar="TASK", help="Task number, e.g. 12 or #12.")]
+ForOpt = Annotated[str | None, typer.Option("--for", help="Who it is for: agent, human or anyone.")]
 
 
 @task_app.command("add")
@@ -17,11 +23,13 @@ def add(
     title: Annotated[str, typer.Argument(help="Task title.")],
     column: Annotated[str, typer.Option("--column", "-c", help="Column to put it in.")] = "todo",
     sub: Annotated[
-        int | None, typer.Option("--sub", help="Sub-goal id (default: the active one).")
+        str | None,
+        typer.Option("--sub", help="Sub-goal number or title (default: the active one)."),
     ] = None,
     no_sub: Annotated[bool, typer.Option("--no-sub", help="Don't attach to a sub-goal.")] = False,
     notes: Annotated[str | None, typer.Option("--notes", help="Notes (markdown).")] = None,
-    project: Annotated[str | None, typer.Option("--project", "-p", help="Project slug.")] = None,
+    for_: ForOpt = None,
+    project: ProjectOpt = None,
 ) -> None:
     """Stash a new task on the board."""
     col = _fmt.parse_column(column)
@@ -32,54 +40,80 @@ def add(
     body: dict[str, Any] = {"title": title.strip(), "column": col}
     if notes is not None:
         body["notes_md"] = notes
+    if for_ is not None:
+        body["assignee"] = _fmt.parse_assignee(for_)
     slug = resolve_slug(project)
     client = api.client()
-    if sub is None and not no_sub:
+    if sub is not None and not no_sub:
+        body["subgoal_id"] = numbers.subgoal(client, slug, sub)["id"]
+    elif not no_sub:
         # DECISION: a task added without --sub goes under the active sub-goal (if any), so the
         # sub-goal's progress counts it. --no-sub opts out.
         subgoals = client.get(f"/projects/{slug}/subgoals")
-        sub = next((s["id"] for s in subgoals if s.get("status") == "active"), None)
-    if sub is not None and not no_sub:
-        body["subgoal_id"] = sub
+        active = next((s["id"] for s in subgoals if s.get("status") == "active"), None)
+        if active is not None:
+            body["subgoal_id"] = active
     task = client.post(f"/projects/{slug}/tasks", body)
-    ok(f"#{task['id']} added to {task['column']}")
+    ok(f"#{task['number']} added to {task['column']}")
+
+
+def _closed_note(client: api.Api, slug: str, task: dict[str, Any]) -> None:
+    """After a move to done: say so if the task's sub-goal closed itself. Never fails the move."""
+    try:
+        if task.get("column") != "done" or task.get("subgoal_id") is None:
+            return
+        subs = client.get(f"/projects/{slug}/subgoals")
+        sub = next((s for s in subs if s["id"] == task["subgoal_id"]), None)
+        if sub and sub.get("auto_closed_at") and sub.get("status") == "done":
+            console.print(
+                f"Sub-goal {sub['number']} closed itself: all its tasks are done.", markup=False
+            )
+    except (typer.Exit, KeyError, TypeError, AttributeError):
+        return
 
 
 @task_app.command("mv")
 def mv(
-    task_id: Annotated[str, typer.Argument(metavar="TASK", help="Task id, e.g. 12 or #12.")],
+    task_ref: TaskArg,
     column: Annotated[str, typer.Argument(help="Target column.")],
     position: Annotated[
         int | None, typer.Option("--position", help="Place at this position (0 = top).")
     ] = None,
+    project: ProjectOpt = None,
 ) -> None:
     """Move a task to another column."""
-    tid = _fmt.parse_task_id(task_id)
+    n = numbers.parse(task_ref)
     col = _fmt.parse_column(column)
     if col == "decision":
         fail(
             "A task can only enter decision with a question.",
-            f'Use `sqr ask {tid} "question"` instead.',
+            f'Use `sqr ask {n} "question"` instead.',
         )
+    slug = resolve_slug(project)
+    client = api.client()
+    found = numbers.task(client, slug, task_ref)
     body: dict[str, Any] = {"column": col}
     if position is not None:
         body["position"] = position
-    task = api.client().patch(f"/tasks/{tid}", body)
-    ok(f"#{task['id']} → {task['column']}")
+    task = client.patch(f"/tasks/{found['id']}", body)
+    ok(f"#{task.get('number', n)} → {task['column']}")
+    _closed_note(client, slug, task)
 
 
 @task_app.command("edit")
 def edit(
-    task_id: Annotated[str, typer.Argument(metavar="TASK", help="Task id, e.g. 12 or #12.")],
+    task_ref: TaskArg,
     title: Annotated[str | None, typer.Option("--title", help="New title.")] = None,
     notes: Annotated[str | None, typer.Option("--notes", help="Replace the notes.")] = None,
-    sub: Annotated[int | None, typer.Option("--sub", help="Sub-goal id.")] = None,
+    sub: Annotated[str | None, typer.Option("--sub", help="Sub-goal number or title.")] = None,
     blocker: Annotated[
         str | None, typer.Option("--blocker", help="What blocks it (empty string clears).")
     ] = None,
+    for_: ForOpt = None,
+    project: ProjectOpt = None,
 ) -> None:
-    """Change a task's title, notes, sub-goal or blocker."""
-    tid = _fmt.parse_task_id(task_id)
+    """Change a task's title, notes, sub-goal, blocker or who it is for."""
+    numbers.parse(task_ref)
     body: dict[str, Any] = {}
     if title is not None:
         if not title.strip():
@@ -87,30 +121,44 @@ def edit(
         body["title"] = title.strip()
     if notes is not None:
         body["notes_md"] = notes
-    if sub is not None:
-        body["subgoal_id"] = sub
     if blocker is not None:
         body["blocker_md"] = blocker.strip() or None
-    if not body:
-        fail("Nothing to change.", "Pass --title, --notes, --sub or --blocker.")
-    task = api.client().patch(f"/tasks/{tid}", body)
-    ok(f"#{task['id']} updated")
+    if for_ is not None:
+        body["assignee"] = _fmt.parse_assignee(for_)
+    if not body and sub is None:
+        fail("Nothing to change.", "Pass --title, --notes, --sub, --blocker or --for.")
+    slug = resolve_slug(project)
+    client = api.client()
+    found = numbers.task(client, slug, task_ref)
+    if sub is not None:
+        body["subgoal_id"] = numbers.subgoal(client, slug, sub)["id"]
+    task = client.patch(f"/tasks/{found['id']}", body)
+    ok(f"#{task.get('number', found['number'])} updated")
 
 
 @task_app.command("show")
-def show(
-    task_id: Annotated[str, typer.Argument(metavar="TASK", help="Task id, e.g. 12 or #12.")],
-) -> None:
+def show(task_ref: TaskArg, project: ProjectOpt = None) -> None:
     """Show a task and its event history (use an event id with `sqr undo`)."""
-    tid = _fmt.parse_task_id(task_id)
-    t = api.client().get(f"/tasks/{tid}")
-    console.print(f"[bold]#{t['id']}  {t['title']}[/bold]")
+    slug = resolve_slug(project)
+    client = api.client()
+    found = numbers.task(client, slug, task_ref)
+    t = client.get(f"/tasks/{found['id']}")
+    console.print(f"[bold]#{t['number']}  {t['title']}[/bold]")
+    if t.get("legacy_number") is not None and t["legacy_number"] != t["number"]:
+        console.print(f"  [dim]was #{t['legacy_number']}[/dim]")
     console.print(f"  column     {_fmt.label(t['column']).lower()}")
+    note = _fmt.assignee_note(t)
+    if note:
+        console.print(f"  for        {note.removeprefix('for ')}")
     if t["column"] == "done" and t.get("verified_at"):
         console.print("  [dim]✓ verified[/dim]")
-    console.print(f"  sub-goal   {t['subgoal_id'] if t.get('subgoal_id') is not None else '-'}")
+    sub_no = t.get("subgoal_number")
+    console.print(f"  sub-goal   {sub_no if sub_no is not None else '-'}")
     if t.get("question_md"):
         console.print(f"  question   {t['question_md']}")
+        for i, o in enumerate(_fmt.option_list(t), 1):
+            console.print(f"    {_fmt.option_label(t, i, o)}", markup=False)
+            console.print(f"       [dim]{_fmt.answer_command(t, i)}[/dim]")
     if t.get("blocker_md"):
         console.print(f"  blocker    {t['blocker_md']}")
     if t.get("notes_md"):
@@ -134,13 +182,17 @@ def show(
 
 @task_app.command("verify")
 def verify(
-    task_id: Annotated[str, typer.Argument(metavar="TASK", help="Task id, e.g. 12 or #12.")],
+    task_ref: TaskArg,
     undo: Annotated[bool, typer.Option("--undo", help="Remove the verified mark.")] = False,
+    project: ProjectOpt = None,
 ) -> None:
     """Mark a done task as verified (your action: always uses your user token)."""
-    tid = _fmt.parse_task_id(task_id)
-    api.client(as_me_override=True).patch(f"/tasks/{tid}", {"verified": not undo})
-    ok(f"#{tid} is no longer marked verified" if undo else f"#{tid} verified")
+    n = numbers.parse(task_ref)
+    slug = resolve_slug(project)
+    client = api.client(as_me_override=True)
+    found = numbers.task(client, slug, task_ref)
+    client.patch(f"/tasks/{found['id']}", {"verified": not undo})
+    ok(f"#{n} is no longer marked verified" if undo else f"#{n} verified")
 
 
 def register(app: typer.Typer) -> None:

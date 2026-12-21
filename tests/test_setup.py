@@ -13,6 +13,7 @@ import respx
 from typer.testing import Result
 
 from sqr import config
+from sqr.commands import setup as setup_cmd
 from tests.conftest import AGENT_TOKEN, API_URL, OWNER_TOKEN
 
 Run = Callable[..., Result]
@@ -154,7 +155,7 @@ def test_init_non_interactive_creates_space_and_project(
 
 @pytest.mark.usefixtures("logged_in")
 def test_init_interactive_links_existing_project(
-    run: Run, respx_mock: respx.MockRouter, home: Path
+    run: Run, respx_mock: respx.MockRouter, home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     respx_mock.get(f"{API_URL}/spaces").mock(
         return_value=httpx.Response(200, json=[{"id": 4, "name": "School", "rules_md": ""}])
@@ -162,6 +163,7 @@ def test_init_interactive_links_existing_project(
     respx_mock.get(f"{API_URL}/projects", params={"space_id": "4"}).mock(
         return_value=httpx.Response(200, json=[{"id": 1, "slug": "maths", "name": "Maths"}])
     )
+    monkeypatch.setattr(setup_cmd, "_stdin_is_tty", lambda: True)
     result = run("init", input="school\nmaths\n")
     assert result.exit_code == 0, result.stderr
     assert "already exists; linking" in result.stdout
@@ -170,8 +172,13 @@ def test_init_interactive_links_existing_project(
 
 @pytest.mark.usefixtures("logged_in")
 def test_init_asks_before_overwriting(
-    run: Run, respx_mock: respx.MockRouter, home: Path, linked: Callable[[str], None]
+    run: Run,
+    respx_mock: respx.MockRouter,
+    home: Path,
+    linked: Callable[[str], None],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(setup_cmd, "_stdin_is_tty", lambda: True)
     linked("old")
     result = run("init", "--space", "School", "--project", "maths", input="n\n")
     assert result.exit_code == 0

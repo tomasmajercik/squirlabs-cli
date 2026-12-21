@@ -16,12 +16,14 @@ Run = Callable[..., Result]
 
 def test_undo(respx_mock: respx.MockRouter, run: Run) -> None:
     route = respx_mock.post(f"{API_URL}/events/31/undo").mock(
-        return_value=httpx.Response(200, json={"undo_event": {"id": 40}, "task": {"id": 12}})
+        return_value=httpx.Response(
+            200, json={"undo_event": {"id": 40}, "task": {"id": 120, "number": 12}}
+        )
     )
     r = run("undo", "31")
     assert r.exit_code == 0, r.stderr
     assert route.called
-    assert "Undone." in r.stdout and "#12" in r.stdout
+    assert "Undone." in r.stdout and "#12" in r.stdout and "120" not in r.stdout
 
 
 def test_undo_removed_task(respx_mock: respx.MockRouter, run: Run) -> None:

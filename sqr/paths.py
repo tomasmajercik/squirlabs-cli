@@ -4,21 +4,62 @@
   `{"<cwd>": {"transcript_path": str, "session_id": str, "ended_at": iso | null,
               "started_at": iso | null}}`
 - cache/<slug>.md: last brief fetched for a project (SessionStart fallback).
+- server-api.json: {api url: {"level": int, "at": epoch seconds}}, servers found new enough for
+  this CLI in the last 10 minutes (an older file format, {api url: level}, is read as "unknown").
+- unsaved/: texts a check-out could not save (server older or unreachable), mode 600.
 - logs/: detached check-out worker logs.
 - jobs/<session_id>.json: what a check-out worker needs (used again by --retry).
+- claude-sessions/<claude session id>.json: what this machine knows about one Claude Code session
+  (see sqr.claude_session).
 
 Every function here is cheap and imports nothing heavy, so hooks can use it.
 """
 
 import json
 import os
+import re
+import sys
+import time
 from pathlib import Path
 from typing import Any
 
+# os.open() opens files in text mode on Windows unless O_BINARY is given (it would turn "\n" into
+# "\r\n" in os.write). Not defined on POSIX, where it is 0.
+O_BINARY: int = getattr(os, "O_BINARY", 0)
+
+
+def is_windows() -> bool:
+    return sys.platform.startswith("win")
+
+
+def config_base() -> Path:
+    """The folder that holds `sqr/`: $XDG_CONFIG_HOME when set (also on Windows), else
+    ~/.config on macOS and Linux, and %LOCALAPPDATA% on Windows (not %APPDATA%: that one roams
+    with the company profile, and the credentials must stay on this machine)."""
+    explicit = os.environ.get("XDG_CONFIG_HOME")
+    if explicit:
+        return Path(explicit)
+    if is_windows():
+        local = os.environ.get("LOCALAPPDATA")
+        if local:
+            return Path(local)
+    return Path.home() / ".config"
+
 
 def sqr_dir() -> Path:
-    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-    return Path(base) / "sqr"
+    return config_base() / "sqr"
+
+
+def replace_file(src: Path, dst: Path) -> None:
+    """os.replace that tolerates Windows briefly locking `dst` (antivirus, a reader)."""
+    for attempt in range(6):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if not is_windows() or attempt == 5:
+                raise
+            time.sleep(0.05 * (attempt + 1))
 
 
 def state_path() -> Path:
@@ -29,12 +70,29 @@ def cache_dir() -> Path:
     return sqr_dir() / "cache"
 
 
+def server_api_path() -> Path:
+    return sqr_dir() / "server-api.json"
+
+
 def logs_dir() -> Path:
     return sqr_dir() / "logs"
 
 
 def jobs_dir() -> Path:
     return sqr_dir() / "jobs"
+
+
+def claude_sessions_dir() -> Path:
+    return sqr_dir() / "claude-sessions"
+
+
+def unsaved_dir() -> Path:
+    return sqr_dir() / "unsaved"
+
+
+def encode_cwd(cwd: str | Path) -> str:
+    """How Claude Code names a project folder: every non-alphanumeric char becomes '-'."""
+    return re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
 
 
 def claude_dir() -> Path:
@@ -55,7 +113,7 @@ def write_json(path: Path, data: dict[str, Any], mode: int = 0o600) -> None:
     """Atomic write (tmp file + rename)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | O_BINARY, mode)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, sort_keys=True)
-    os.replace(tmp, path)
+    replace_file(tmp, path)

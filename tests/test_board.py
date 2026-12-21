@@ -17,7 +17,8 @@ Run = Callable[..., Result]
 
 def _t(id: int, title: str, column: str, **kw: object) -> dict[str, object]:
     return {
-        "id": id,
+        "id": id + 100,
+        "number": id,
         "title": title,
         "column": column,
         "position": 0,
@@ -37,6 +38,8 @@ def test_board(respx_mock: respx.MockRouter, run: Run, linked: Callable[[str], N
                 _t(2, "Exercise sheet", "todo"),
                 _t(3, "Proof", "decision", question_md="Which style?"),
                 _t(5, "Old exam", "done"),
+                _t(6, "Call tutor", "todo", assignee="human"),
+                _t(7, "Run script", "todo", assignee="agent"),
             ],
         )
     )
@@ -46,6 +49,8 @@ def test_board(respx_mock: respx.MockRouter, run: Run, linked: Callable[[str], N
             json=[
                 {
                     "id": 1,
+                    "number": 3,
+                    "due_on": "2020-01-01",
                     "title": "Past exams",
                     "status": "active",
                     "tasks_done": 1,
@@ -58,8 +63,11 @@ def test_board(respx_mock: respx.MockRouter, run: Run, linked: Callable[[str], N
     assert r.exit_code == 0, r.stderr
     out = r.stdout
     assert "maths · board" in out and "LOCAL" in out
+    assert "sub-goal 3: Past exams" in out and "overdue" in out
+    assert "#6 Call tutor  for you" in out and "#7 Run script  for agent" in out
+    assert "#1 Read notes" in out and "#101" not in out
     assert "Past exams" in out and "1/4" in out
-    assert "TODO (2)" in out and "#1 Read notes" in out
+    assert "TODO (4)" in out and "#1 Read notes" in out
     assert "? Which style?" in out
     assert out.index("TODO") < out.index("DECISION") < out.index("DONE")
     assert "empty: ideas, in_progress, issue, validation" in out
@@ -99,3 +107,27 @@ def test_board_marks_verified_done(
     respx_mock.get(f"{API_URL}/projects/maths/subgoals").respond(200, json=[])
     out = run("board").stdout
     assert out.count("✓ verified") == 1
+
+
+def test_board_column_order(respx_mock: respx.MockRouter, run: Run) -> None:
+    """#152: Decision comes before In progress, in the sections and the empty line."""
+    respx_mock.get(f"{API_URL}/projects/maths/tasks").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                _t(1, "Working", "in_progress"),
+                _t(2, "Proof", "decision", question_md="Which style?"),
+            ],
+        )
+    )
+    respx_mock.get(f"{API_URL}/projects/maths/subgoals").mock(
+        return_value=httpx.Response(200, json=[])
+    )
+    out = run("board", "maths").stdout
+    assert out.index("DECISION") < out.index("IN PROGRESS")
+    assert "empty: ideas, todo, issue, validation, done" in out
+    respx_mock.get(f"{API_URL}/projects/maths/tasks").mock(
+        return_value=httpx.Response(200, json=[])
+    )
+    out = run("board", "maths").stdout
+    assert "ideas, todo, decision, in_progress, issue, validation, done" in out

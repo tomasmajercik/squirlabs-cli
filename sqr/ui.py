@@ -56,12 +56,18 @@ def header(title: str) -> None:
 
 def edit_text(initial: str, suffix: str = ".md") -> str | None:
     """Open $VISUAL / $EDITOR (default vi) on `initial`. Returns the new text, None if unchanged."""
-    editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or "vi"
+    editor = (
+        os.environ.get("VISUAL")
+        or os.environ.get("EDITOR")
+        or ("notepad" if os.name == "nt" else "vi")
+    )
     with tempfile.NamedTemporaryFile("w", suffix=suffix, delete=False, encoding="utf-8") as f:
         f.write(initial)
         path = Path(f.name)
     try:
-        result = subprocess.run([*shlex.split(editor), str(path)], check=False)
+        result = subprocess.run(
+            [*shlex.split(editor, posix=os.name != "nt"), str(path)], check=False
+        )
         if result.returncode != 0:
             fail(f"The editor exited with code {result.returncode}. Nothing saved.")
         text = path.read_text(encoding="utf-8")

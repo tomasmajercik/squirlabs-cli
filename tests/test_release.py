@@ -16,6 +16,7 @@ from typer.testing import Result
 
 from sqr import config
 from sqr.commands import setup
+from sqr.state import state
 
 Run = Callable[..., Result]
 
@@ -64,21 +65,86 @@ def test_existing_config_active_env_kept() -> None:
     assert config.get_profile().api_url == "http://p"  # existing URL never overwritten
 
 
-def test_console_url_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
-    config.save_config({"active_env": "local"})
-    assert config.console_url() == "http://localhost:5173"
-    config.save_config({"active_env": "prod"})
-    assert config.console_url() == "https://console.squirlabs.com"
-    config.save_config(
-        {"active_env": "x", "profiles": {"x": {"api_url": "https://api.squirlabs.com/"}}}
-    )
-    assert config.console_url() == "https://console.squirlabs.com"
-    config.save_config(
-        {"active_env": "x", "profiles": {"x": {"api_url": "http://a", "console_url": "http://c/"}}}
-    )
-    assert config.console_url() == "http://c"
+PROD_CONSOLE = "https://console.squirlabs.com"
+LOCAL_CONSOLE = "http://localhost:5173"
+
+
+@pytest.mark.parametrize(
+    ("cfg", "expected"),
+    [
+        ({"active_env": "prod"}, PROD_CONSOLE),  # prod by name, built-in profile
+        ({"active_env": "prod", "profiles": {"prod": {"api_url": "http://odd"}}}, PROD_CONSOLE),
+        (
+            {"active_env": "x", "profiles": {"x": {"api_url": "https://api.squirlabs.com/"}}},
+            PROD_CONSOLE,  # prod by api_url, trailing slash
+        ),
+        (
+            {"active_env": "x", "profiles": {"x": {"api_url": "HTTP://API.Squirlabs.com/v1/"}}},
+            PROD_CONSOLE,  # scheme, host case and a path
+        ),
+        ({"active_env": "local"}, LOCAL_CONSOLE),
+        (
+            {"active_env": "dev", "profiles": {"dev": {"api_url": "http://127.0.0.1:8001"}}},
+            LOCAL_CONSOLE,  # custom profile on localhost
+        ),
+        (
+            {
+                "active_env": "staging",
+                "profiles": {"staging": {"api_url": "https://api.example.com"}},
+            },
+            LOCAL_CONSOLE,  # custom profile on another host
+        ),
+        (
+            {
+                "active_env": "x",
+                "profiles": {"x": {"api_url": "http://a", "console_url": "http://c/"}},
+            },
+            "http://c",  # explicit console_url wins
+        ),
+        (
+            {
+                "active_env": "prod",
+                "profiles": {
+                    "prod": {"api_url": "https://api.squirlabs.com", "console_url": "http://c"}
+                },
+            },
+            "http://c",
+        ),
+    ],
+)
+def test_console_url_resolution(cfg: dict[str, object], expected: str) -> None:
+    config.save_config(cfg)
+    assert config.console_url() == expected
+
+
+def test_console_url_env_var_wins(monkeypatch: pytest.MonkeyPatch) -> None:
+    config.save_config({"active_env": "prod", "profiles": {"prod": {"console_url": "http://c"}}})
     monkeypatch.setenv("SQR_CONSOLE_URL", "https://override.test/")
     assert config.console_url() == "https://override.test"
+
+
+def test_console_url_follows_env_flag() -> None:
+    config.save_config({"active_env": "local"})
+    state.env = "prod"
+    assert config.console_url() == PROD_CONSOLE
+
+
+def test_console_url_unreadable_config_is_prod(monkeypatch: pytest.MonkeyPatch) -> None:
+    config.config_path().write_text("this is [not toml")
+    assert config.console_url() == PROD_CONSOLE
+    monkeypatch.setenv("SQR_ENV", "local")
+    assert config.console_url() == LOCAL_CONSOLE
+
+
+def test_console_url_prod_profile_in_printed_message(
+    run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("webbrowser.open", lambda *a, **k: True)
+    config.save_config({"active_env": "prod"})
+    r = run("web")
+    assert r.exit_code == 0, r.stderr
+    assert PROD_CONSOLE in r.stdout
+    assert "localhost" not in r.stdout
 
 
 @pytest.mark.usefixtures("fresh_install")
@@ -87,7 +153,7 @@ def test_console_url_fresh_is_prod() -> None:
 
 
 def test_version(run: Run) -> None:
-    expected = f"sqr {metadata.version('sqr')}"
+    expected = f"sqr {metadata.version('sqr')} (beta)"
     for flag in ("--version", "-V"):
         r = run(flag)
         assert r.exit_code == 0
@@ -194,3 +260,15 @@ def test_update_not_uv_still_refreshes(run: Run, monkeypatch: pytest.MonkeyPatch
     r = run("update")
     assert r.exit_code == 1
     assert ["/bin/sqr", "install", "--refresh"] in calls
+
+
+def test_update_failure_on_windows_prints_fallback(
+    run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[list[str]] = []
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(setup.shutil, "which", lambda _n: "uv.exe")
+    monkeypatch.setattr(subprocess, "run", _fake_run(calls, "sqr v0.1.0\n- sqr\n"))
+    r = run("update")
+    assert r.exit_code == 3
+    assert "install.ps1 | iex" in r.stdout

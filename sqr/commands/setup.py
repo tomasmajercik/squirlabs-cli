@@ -17,6 +17,7 @@ from rich.markup import escape
 
 from sqr import api, config
 from sqr.commands._s4util import slugify
+from sqr.constants import API_LEVEL
 from sqr.project import LINK_FILE
 from sqr.state import state
 from sqr.ui import console, err_console, fail, ok
@@ -47,6 +48,8 @@ POLL_DEFAULT_INTERVAL = 3.0
 POLL_MAX_SECONDS = 600.0
 POLL_NET_RETRIES = 3
 
+_LEVEL = {"X-Sqr-Api": str(API_LEVEL)}
+
 # Injectable for tests, so polling never really waits.
 sleep = time.sleep
 clock = time.monotonic
@@ -55,7 +58,7 @@ clock = time.monotonic
 def _server_auth(base_url: str) -> str:
     """The server's auth mode from /meta: "accounts" or "local" (also for old servers)."""
     try:
-        meta = httpx.get(f"{base_url}/meta", timeout=api.TIMEOUT).json()
+        meta = httpx.get(f"{base_url}/meta", headers=_LEVEL, timeout=api.TIMEOUT).json()
     except (httpx.HTTPError, ValueError):
         fail(
             f"Can't reach the server at {base_url}.",
@@ -74,7 +77,7 @@ def _open_browser(url: str) -> None:
 
 def _post_json(url: str, body: dict[str, Any]) -> httpx.Response:
     try:
-        return httpx.post(url, json=body, timeout=api.TIMEOUT)
+        return httpx.post(url, json=body, headers=_LEVEL, timeout=api.TIMEOUT)
     except httpx.HTTPError:
         fail(f"Can't reach the server at {url.rsplit('/device', 1)[0]}.")
 
@@ -127,6 +130,7 @@ def _poll_token(base_url: str, device_code: str, interval: float, limit: float) 
                 resp = httpx.post(
                     f"{base_url}/device/token",
                     json={"device_code": device_code},
+                    headers=_LEVEL,
                     timeout=api.TIMEOUT,
                 )
             except httpx.HTTPError:
@@ -234,7 +238,7 @@ def _show_identity(profile: config.Profile, *, reachable: bool) -> None:
         with contextlib.suppress(httpx.HTTPError, ValueError, AttributeError):
             resp = httpx.get(
                 f"{profile.api_url}/auth/me",
-                headers={"Authorization": f"Bearer {token}"},
+                headers={**_LEVEL, "Authorization": f"Bearer {token}"},
                 timeout=3.0,
             )
             if resp.status_code == 200:
@@ -269,7 +273,7 @@ def env_show(ctx: typer.Context) -> None:
     console.print(f"  agent token: {'stored' if profile.agent_token else 'missing'}")
     meta: dict[str, Any] = {}
     try:
-        got = httpx.get(f"{profile.api_url}/meta", timeout=3.0).json()
+        got = httpx.get(f"{profile.api_url}/meta", headers=_LEVEL, timeout=3.0).json()
         meta = got if isinstance(got, dict) else {}
     except (httpx.HTTPError, ValueError):
         pass
@@ -314,20 +318,48 @@ def env_add(
     ok(f"Env '{name}' points at {api_url.rstrip('/')}.")
 
 
+def _stdin_is_tty() -> bool:
+    """True when a person can answer prompts (kept separate so tests can patch it)."""
+    try:
+        return sys.stdin.isatty()
+    except (AttributeError, ValueError):
+        return False
+
+
 def init(
     space: Annotated[
         str | None, typer.Option("--space", help="Space name (created if new).")
     ] = None,
-    project: Annotated[str | None, typer.Option("--project", help="Project slug.")] = None,
+    project: Annotated[
+        str | None, typer.Option("--project", help="Project slug (default: the folder name).")
+    ] = None,
     name: Annotated[
-        str | None, typer.Option("--name", help="Project name, used when creating it.")
+        str | None,
+        typer.Option(
+            "--name", help="Project name, used when creating it (default: from the slug)."
+        ),
     ] = None,
     force: Annotated[bool, typer.Option("--force", help="Overwrite an existing .sqr.")] = False,
+    yes: Annotated[
+        bool,
+        typer.Option("--yes", "-y", help="Never prompt; use defaults for what is missing."),
+    ] = False,
 ) -> None:
-    """Link this folder to a project (creating the space and project if needed)."""
+    """Link this folder to a project (creating the space and project if needed).
+
+    With a terminal, missing values are asked for.
+    Without one (when Claude Code runs it) or with --yes, nothing is asked:
+    a missing space is taken when you have exactly one,
+    a missing slug is the folder name, a missing name comes from the slug.
+    One command: sqr init --space S --project slug --name "Name" -y
+    """
+    interactive = _stdin_is_tty() and not yes
     link = Path.cwd() / LINK_FILE
     if link.exists() and not force:
         console.print(f"This folder is already linked ({LINK_FILE} exists).")
+        if not interactive:
+            console.print("Left as it was. To overwrite it, run: sqr init --force")
+            return
         if not typer.confirm("Overwrite it?", default=False):
             console.print("Left as it was.")
             return
@@ -335,9 +367,19 @@ def init(
     spaces: list[dict[str, Any]] = client.get("/spaces")
 
     if space is None:
-        if spaces:
-            console.print("Spaces: " + ", ".join(escape(s["name"]) for s in spaces))
-        space = str(typer.prompt("Space (existing name, or a new one to create)"))
+        if interactive:
+            if spaces:
+                console.print("Spaces: " + ", ".join(escape(s["name"]) for s in spaces))
+            space = str(typer.prompt("Space (existing name, or a new one to create)"))
+        elif len(spaces) == 1:
+            space = str(spaces[0]["name"])
+            console.print(f"Space: {escape(space)} (your only space)")
+        else:
+            listed = ", ".join(escape(s["name"]) for s in spaces) or "none yet"
+            fail(
+                "Can't pick a space without asking.",
+                f"Spaces: {listed}. Run: sqr init --space <name> -y (a new name creates it).",
+            )
     match = next((s for s in spaces if s["name"].lower() == space.lower()), None)
     if match is None:
         match = client.post("/spaces", {"name": space})
@@ -345,13 +387,30 @@ def init(
 
     projects: list[dict[str, Any]] = client.get("/projects", space_id=match["id"])
     if project is None:
-        known = ", ".join(p["slug"] for p in projects)
-        if known:
-            console.print(f"Projects in {escape(match['name'])}: {escape(known)}")
-        project = str(typer.prompt("Project slug", default=slugify(Path.cwd().name)))
+        default_slug = slugify(Path.cwd().name)
+        if interactive:
+            known = ", ".join(p["slug"] for p in projects)
+            if known:
+                console.print(f"Projects in {escape(match['name'])}: {escape(known)}")
+            project = str(typer.prompt("Project slug", default=default_slug))
+        else:
+            project = default_slug
+            console.print(
+                f"Project slug: {escape(project)} (default from the folder name; use --project)"
+            )
     existing = next((p for p in projects if p["slug"] == project), None)
     if existing is None:
-        pname = name or typer.prompt("Project name", default=project.replace("-", " ").title())
+        default_name = project.replace("-", " ").title()
+        if name:
+            pname = name
+        elif interactive:
+            pname = typer.prompt("Project name", default=default_name)
+        else:
+            pname = default_name
+            console.print(
+                f"Project name: {escape(pname)} (default from the folder name; "
+                "change it in the Console or with --name)"
+            )
         existing = client.post(
             "/projects", {"space_id": match["id"], "slug": project, "name": pname}
         )
@@ -409,6 +468,13 @@ def update() -> None:
     code = subprocess.run([uv, "tool", "upgrade", "sqr"]).returncode
     if code == 0:
         _refresh()
+    elif sys.platform == "win32":  # a running sqr.exe can't be replaced
+        console.print(
+            "Upgrade failed. In a new PowerShell window run: "
+            "irm https://squirlabs.com/install.ps1 | iex",
+            markup=False,
+            soft_wrap=True,
+        )
     raise typer.Exit(code)
 
 

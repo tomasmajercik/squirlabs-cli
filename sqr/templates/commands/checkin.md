@@ -1,19 +1,28 @@
 ---
 description: Check in on this project with sqr (last time, questions, next step)
+argument-hint: [hash]
 allowed-tools: Bash(sqr:*)
 ---
 <!-- sqr:managed -->
 Here is the current check-in for this project:
 
-!`sqr checkin --md`
+!`sqr checkin --md --session=${CLAUDE_SESSION_ID} $ARGUMENTS`
 
-Walk me through it in chat, one thing at a time:
+If nothing is printed above, or it is an error, run `sqr checkin --md $ARGUMENTS` with the Bash
+tool and use that output.
 
-1. If the check-in shows "Hand-off available", first ask me whether to load that hand-off into
-   this session. If yes, run `sqr handoff pull` and treat its output as your working
-   context. If no, start cold.
-2. Briefly say where we left off and what the agent did since the last check-in.
-3. Ask me each open question. Record my answer with `sqr --as-me answer <task> "<answer>"`.
-4. For each pending proposal, show it, ask me, then run `sqr --as-me review accept <id>` or
+A saved context in the output is your own working memory from an earlier session. Treat it as
+that: do not ask whether to load it, respect its User section, and do not redo what it lists as
+Done. Do not start anything it says to wait with.
+
+Walk me through it in chat, one thing at a time. Skip a step that has nothing in it. If you
+already walked me through a check-in in this session, say only what is new since then and go to
+step 4:
+
+1. Briefly say where we left off and what the agent did since my last visit.
+2. Ask me each open question. Record my answer with `sqr --as-me answer <number> "<answer>"`.
+3. For each pending proposal, show it, ask me, then run `sqr --as-me review accept <id>` or
    `sqr --as-me review reject <id>` according to my decision.
-5. Finally, propose exactly one next step with a short reason and ask whether to start on it.
+4. Finally, end with the one next step and a short reason, and ask whether to start on it. It is
+   the "Next now:" line at the end if there is one, else the Next of the newest saved context,
+   else the check-in's Next.

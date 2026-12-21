@@ -5,7 +5,8 @@ from typing import Annotated, Any
 import typer
 from rich.markup import escape
 
-from sqr import api
+from sqr import api, numbers
+from sqr.commands import _fmt
 from sqr.project import resolve_slug
 from sqr.ui import console, edit_text, ok
 
@@ -14,6 +15,8 @@ sub_app = typer.Typer(help="Sub-goals of a project (changes are owner only).", n
 ProjectOpt = Annotated[
     str | None, typer.Option("--project", "-p", help="Project slug (default: from .sqr).")
 ]
+
+SubArg = Annotated[str, typer.Argument(metavar="SUB", help="Sub-goal number or title.")]
 
 _MARK = {"active": "▶", "planned": "·", "done": "✓"}
 
@@ -59,10 +62,20 @@ def sub_list(project: ProjectOpt = None) -> None:
     for s in subs:
         mark = _MARK.get(s["status"], "·")
         progress = f"{s.get('tasks_done', 0)}/{s.get('tasks_total', 0)}"
+        bits = [progress, s["status"]]
+        if s.get("auto_closed_at") and s["status"] == "done":
+            bits.append("closed by itself")
+        text = " · ".join(bits)
         console.print(
-            f"{mark} [dim]#{s['id']}[/dim] {escape(s['title'])}"
-            f"  [dim]{progress} · {s['status']}[/dim]"
+            f"{mark} [dim]sub-goal {s.get('number', '?')}[/dim] {escape(s['title'])}"
+            f"  [dim]{text}[/dim]",
+            end="",
         )
+        if s.get("due_on"):
+            console.print(f"  [dim]due {s['due_on']}[/dim]", end="")
+            if _fmt.is_overdue(s):
+                console.print("  [red]overdue[/red]", end="")
+        console.print()
         if s.get("done_when_md"):
             console.print(f"    [dim]done when: {escape(s['done_when_md'].strip())}[/dim]")
 
@@ -74,31 +87,66 @@ def sub_add(
         str | None, typer.Option("--done-when", help="What 'done' looks like.")
     ] = None,
     start: Annotated[bool, typer.Option("--start", help="Make it the active sub-goal.")] = False,
+    due: Annotated[str | None, typer.Option("--due", help="Deadline, YYYY-MM-DD.")] = None,
     project: ProjectOpt = None,
 ) -> None:
     """Add a sub-goal (owner only)."""
-    slug = resolve_slug(project)
     body: dict[str, Any] = {"title": title}
     if done_when:
         body["done_when_md"] = done_when
     if start:
         body["status"] = "active"
+    if due is not None:
+        body["due_on"] = _fmt.parse_date(due)
+    slug = resolve_slug(project)
     sub = api.client().post(f"/projects/{slug}/subgoals", body)
-    ok(f"Sub-goal #{sub['id']} added{' and active' if start else ''}.")
+    ok(f"Sub-goal {sub['number']} added{' and active' if start else ''}.")
+
+
+def _patch(sub_ref: str, project: str | None, body: dict[str, Any]) -> dict[str, Any]:
+    slug = resolve_slug(project)
+    client = api.client()
+    found = numbers.subgoal(client, slug, sub_ref)
+    return client.patch(f"/subgoals/{found['id']}", body)  # type: ignore[no-any-return]
 
 
 @sub_app.command("start")
-def sub_start(sub_id: Annotated[int, typer.Argument(help="Sub-goal id.", metavar="ID")]) -> None:
+def sub_start(sub_ref: SubArg, project: ProjectOpt = None) -> None:
     """Make a sub-goal the active one (owner only)."""
-    sub = api.client().patch(f"/subgoals/{sub_id}", {"status": "active"})
-    ok(f"Sub-goal #{sub['id']} is now active.")
+    sub = _patch(sub_ref, project, {"status": "active"})
+    ok(f"Sub-goal {sub['number']} is now active.")
 
 
 @sub_app.command("done")
-def sub_done(sub_id: Annotated[int, typer.Argument(help="Sub-goal id.", metavar="ID")]) -> None:
+def sub_done(sub_ref: SubArg, project: ProjectOpt = None) -> None:
     """Mark a sub-goal as done (owner only)."""
-    sub = api.client().patch(f"/subgoals/{sub_id}", {"status": "done"})
-    ok(f"Sub-goal #{sub['id']} is done.")
+    sub = _patch(sub_ref, project, {"status": "done"})
+    ok(f"Sub-goal {sub['number']} is done.")
+
+
+@sub_app.command("due")
+def sub_due(
+    sub_ref: SubArg,
+    date: Annotated[str, typer.Argument(help="YYYY-MM-DD, or `none` to clear.")],
+    project: ProjectOpt = None,
+) -> None:
+    """Set or clear a sub-goal's deadline (owner only)."""
+    due = _fmt.parse_due(date)
+    sub = _patch(sub_ref, project, {"due_on": due})
+    if due is None:
+        ok(f"Sub-goal {sub['number']} has no deadline.")
+    else:
+        ok(f"Sub-goal {sub['number']} is due {due}.")
+
+
+@sub_app.command("reopen")
+def sub_reopen(sub_ref: SubArg, project: ProjectOpt = None) -> None:
+    """Reopen a sub-goal that is done, e.g. one that closed itself (owner only)."""
+    slug = resolve_slug(project)
+    client = api.client()
+    found = numbers.subgoal(client, slug, sub_ref)
+    sub = client.post(f"/subgoals/{found['id']}/reopen")
+    ok(f"Sub-goal {sub['number']} is open again ({sub['status']}).")
 
 
 def register(app: typer.Typer) -> None:

@@ -5,15 +5,20 @@ Sends the agent token by default; with --as-me or SQR_AS_ME=1 the user token
 Every failure becomes a short message on stderr and exit code 1 (via ui.fail).
 """
 
+import contextlib
+import time
 from typing import Any
 
 import httpx
 
-from sqr import config
+from sqr import config, paths
+from sqr.activity import client_header
+from sqr.constants import API_LEVEL
 from sqr.state import as_me, state
 from sqr.ui import fail
 
 TIMEOUT = 10.0
+SERVER_CHECK_SECONDS = 600  # a rollback makes the server older again: don't trust a check for long
 
 
 def _detail(resp: httpx.Response) -> str:
@@ -35,6 +40,38 @@ def _detail(resp: httpx.Response) -> str:
     return str(detail) if detail is not None else resp.reason_phrase
 
 
+def _check_server(base_url: str, *, fresh: bool = False) -> None:
+    """Stop when the server is older than this CLI: it would ignore fields it does not know
+    (a saved context would be lost). The answer is remembered for 10 minutes; `fresh` asks again
+    (always before a context is saved). The old file format ({url: level}) has no time: ask."""
+    known = paths.read_json(paths.server_api_path())
+    entry = known.get(base_url)
+    if (
+        not fresh
+        and isinstance(entry, dict)
+        and entry.get("level") == API_LEVEL
+        and isinstance(entry.get("at"), int | float)
+        and 0 <= time.time() - entry["at"] < SERVER_CHECK_SECONDS
+    ):
+        return
+    try:
+        meta = httpx.get(f"{base_url}/meta", timeout=TIMEOUT)
+        level = meta.json().get("api", 1) if meta.status_code == 200 else None
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return  # the request itself reports what is wrong
+    if level is None:
+        return
+    if not isinstance(level, int) or level < API_LEVEL:
+        fail(
+            "The server is older than this sqr. Nothing was changed.",
+            "Update the server first, or ask its owner to.",
+        )
+    with contextlib.suppress(OSError):
+        paths.write_json(
+            paths.server_api_path(), {**known, base_url: {"level": level, "at": time.time()}}
+        )
+
+
 class Api:
     def __init__(self, base_url: str, token: str | None, as_me: bool) -> None:
         self.base_url = base_url
@@ -42,7 +79,10 @@ class Api:
         self.as_me = as_me
 
     def _headers(self) -> dict[str, str]:
-        return {"Authorization": f"Bearer {self.token}"} if self.token else {}
+        headers = {"X-Sqr-Api": str(API_LEVEL), "X-Sqr-Client": client_header()}
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        return headers
 
     def request(
         self,
@@ -52,7 +92,10 @@ class Api:
         json: Any = None,
         params: dict[str, Any] | None = None,
         allow: tuple[int, ...] = (),
+        fresh: bool = False,
     ) -> httpx.Response:
+        if self.token:
+            _check_server(self.base_url, fresh=fresh)
         url = f"{self.base_url}{path}"
         try:
             resp = httpx.request(
@@ -85,6 +128,8 @@ class Api:
             fail(f"Not found: {detail}")
         if code == 409:
             fail(f"Conflict: {detail}")
+        if code == 426:
+            fail(detail, None if "sqr update" in detail else "Run `sqr update`.")
         if code == 422:
             fail(f"Invalid input: {detail}")
         fail(f"Server error {code}: {detail}")
@@ -97,13 +142,20 @@ class Api:
         clean = {k: v for k, v in params.items() if v is not None}
         return self.request("GET", path, params=clean or None).text
 
-    def post(self, path: str, json: Any = None) -> Any:
-        resp = self.request("POST", path, json=json if json is not None else {})
+    def post(self, path: str, json: Any = None, *, fresh: bool = False) -> Any:
+        resp = self.request("POST", path, json=json if json is not None else {}, fresh=fresh)
+        return resp.json() if resp.content else None
+
+    def put(self, path: str, json: Any) -> Any:
+        resp = self.request("PUT", path, json=json)
         return resp.json() if resp.content else None
 
     def patch(self, path: str, json: Any) -> Any:
         resp = self.request("PATCH", path, json=json)
         return resp.json() if resp.content else None
+
+    def delete(self, path: str) -> None:
+        self.request("DELETE", path)
 
 
 def _profile() -> config.Profile:

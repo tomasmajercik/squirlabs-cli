@@ -8,12 +8,15 @@ only by session-start. session-end makes no network calls.
 import contextlib
 import json
 import os
+import re
+import shlex
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqr import paths
+from sqr import activity, claude_session, localtime, paths
+from sqr.constants import API_LEVEL
 from sqr.project import safe_linked_slug
 
 FETCH_TIMEOUT = 1.5  # total seconds for the SessionStart request (whole hook stays near 2 s)
@@ -64,8 +67,12 @@ def _cached_title(slug: str) -> str | None:
     return text or None
 
 
-def _fetch_brief(slug: str) -> tuple[str, str | None] | None:
-    """(brief, session title or None). The title header may be absent on old servers."""
+SAVED_RE = re.compile(r"^(none|[0-9a-f]{4,7})$")
+
+
+def _fetch_brief(slug: str) -> tuple[str, str | None, str | None] | None:
+    """(brief, session title or None, newest saved context or None). The headers may be absent
+    on old servers."""
     from urllib.parse import unquote
 
     import httpx
@@ -77,14 +84,20 @@ def _fetch_brief(slug: str) -> tuple[str, str | None] | None:
         return None
     resp = httpx.get(
         f"{prof.api_url}/projects/{slug}/context",
-        headers={"Authorization": f"Bearer {prof.agent_token}"},
+        params=localtime.context_params(),
+        headers={
+            "Authorization": f"Bearer {prof.agent_token}",
+            "X-Sqr-Api": str(API_LEVEL),
+            "X-Sqr-Client": activity.client_header(),
+        },
         timeout=httpx.Timeout(FETCH_TIMEOUT),
     )
     if resp.status_code != 200:
         return None
     raw = resp.headers.get("X-Sqr-Session-Title")
     title = " ".join(unquote(raw).split()) if raw else ""
-    return resp.text, (title or None)
+    saved = (resp.headers.get("X-Sqr-Saved") or "").strip().lower()
+    return resp.text, (title or None), (saved if SAVED_RE.match(saved) else None)
 
 
 def _cached_brief(slug: str) -> str | None:
@@ -99,11 +112,11 @@ def _cached_brief(slug: str) -> str | None:
     return f"(sqr: server unreachable, showing the cached brief from {day})\n{text}"
 
 
-def _fetch_total(slug: str) -> tuple[str, str | None] | None:
+def _fetch_total(slug: str) -> tuple[str, str | None, str | None] | None:
     """_fetch_brief under a hard wall-clock cap (httpx timeouts apply per phase, not in total)."""
     import threading
 
-    box: list[tuple[str, str | None] | None] = []
+    box: list[tuple[str, str | None, str | None] | None] = []
 
     def work() -> None:
         try:
@@ -129,22 +142,188 @@ def _outdated_hint() -> str:
         return ""
 
 
+def _bash_path(folder: str) -> str:
+    """The env file is sourced by bash. On Windows that is Git Bash: C:\\x\\bin -> /c/x/bin."""
+    if not paths.is_windows():
+        return folder
+    folder = folder.replace("\\", "/")
+    if len(folder) >= 2 and folder[1] == ":":
+        folder = f"/{folder[0].lower()}{folder[2:]}"
+    return folder
+
+
+def _export_path() -> None:
+    """Claude Code started from a GUI may not have sqr's folder on PATH: add it to the session's
+    environment (CLAUDE_ENV_FILE, set for SessionStart) so `sqr` works in its Bash tool (#106)."""
+    env_file = os.environ.get("CLAUDE_ENV_FILE")
+    if not env_file:
+        return
+    from sqr import install
+
+    exe = install.sqr_path()
+    if not exe:
+        return
+    folder = os.path.dirname(exe)
+    on_path = [
+        os.path.normcase(os.path.normpath(p))
+        for p in os.environ.get("PATH", "").split(os.pathsep)
+        if p
+    ]
+    if os.path.normcase(os.path.normpath(folder)) in on_path:
+        return
+    line = f'export PATH={shlex.quote(_bash_path(folder))}:"$PATH"'
+    try:
+        with open(env_file, encoding="utf-8") as f:
+            existing = f.read()
+    except OSError:
+        existing = ""
+    if line in existing.splitlines():
+        return
+    with open(env_file, "a", encoding="utf-8", newline="\n") as f:
+        f.write(("" if not existing or existing.endswith("\n") else "\n") + line + "\n")
+
+
+# Claude Code cuts a hook's output at 10 000 characters, each hook on its own. The brief is split
+# over up to four SessionStart hooks. Sizes are UTF-16 code units, which is how Claude Code counts.
+PART_LIMIT = 9500
+PART_COUNT = 4
+HEADER_RESERVE = 100  # room for the "(sqr brief, part n of m ...)" line
+OVERFLOW_NOTE = (
+    "\nThe brief is longer than Claude Code can take in at start. "
+    "Run `sqr context` now and read all of it.\n"
+)
+
+
+def _part_header(index: int, total: int) -> str:
+    return f"(sqr brief, part {index} of {total}: all parts belong together)\n"
+
+
+def u16_len(text: str) -> int:
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
+
+
+def _take(text: str, units: int) -> int:
+    """How many characters of `text` fit in `units` UTF-16 code units (never half a pair)."""
+    used = 0
+    for i, ch in enumerate(text):
+        w = 2 if ord(ch) > 0xFFFF else 1
+        if used + w > units:
+            return i
+        used += w
+    return len(text)
+
+
+def split_brief(text: str) -> tuple[list[str], bool]:
+    """(parts, cut). The parts joined are `text`; `cut` is True when text past the fourth part
+    was left out. One part when `text` plus the outdated hint fits. Every hook calls this with
+    the same text, so each one prints its own part without talking to the others."""
+    hint = u16_len(OUTDATED_HINT)
+    if u16_len(text) + hint <= PART_LIMIT:
+        return [text], False
+
+    def budget(i: int) -> int:
+        room = PART_LIMIT - HEADER_RESERVE
+        if i == 0:
+            room -= hint
+        if i == PART_COUNT - 1:
+            room -= u16_len(OVERFLOW_NOTE)
+        return room
+
+    parts: list[str] = []
+    cur = ""
+    size = 0
+    for line in text.splitlines(keepends=True):
+        while line:
+            i = len(parts)
+            room = budget(i) - size
+            n = u16_len(line)
+            if n <= room:
+                cur += line
+                size += n
+                line = ""
+                continue
+            if cur and n <= budget(i):
+                # The line fits in a part of its own: it starts the next one.
+                parts.append(cur)
+                cur, size = "", 0
+            else:
+                # A single line longer than a part: split it hard.
+                k = _take(line, room)
+                cur += line[:k]
+                line = line[k:]
+                parts.append(cur)
+                cur, size = "", 0
+            if len(parts) == PART_COUNT:
+                return parts, True
+    if cur:
+        parts.append(cur)
+    return parts, False
+
+
+def _fetch_or_cache(slug: str) -> tuple[str | None, str | None, str | None, bool]:
+    """(brief, title, saved header, fetched). From the server, else the cache."""
+    fetched = _fetch_total(slug)
+    if fetched is None:
+        return _cached_brief(slug), _cached_title(slug), None, False
+    return fetched[0], fetched[1], fetched[2], True
+
+
+def _emit_part(text: str, part: int, *, hint: str, title: str | None) -> None:
+    """Print part `part` (1-based) of `text`. `hint` goes to part 1 only."""
+    parts, cut = split_brief(text)
+    if part > len(parts):
+        return
+    if len(parts) == 1:
+        out = parts[0] + hint
+    else:
+        out = _part_header(part, len(parts)) + parts[part - 1]
+        if part == 1:
+            out += hint
+        if part == PART_COUNT and cut:
+            out += OVERFLOW_NOTE
+    if title:
+        doc = {
+            "hookSpecificOutput": {
+                "hookEventName": "SessionStart",
+                "additionalContext": out,
+                "sessionTitle": title,
+            }
+        }
+        sys.stdout.write(json.dumps(doc, ensure_ascii=False) + "\n")
+        return
+    sys.stdout.write(out)
+
+
 def _session_start(payload: dict[str, Any]) -> None:
     cwd = _hook_dir(payload).resolve()
     slug = safe_linked_slug(cwd)
     if slug is None:
         return
+    # startup and clear are a fresh start: the session has no saved contexts yet. resume,
+    # compact and fork keep what it already has. (compact: the brief is printed again, because
+    # the compaction may have dropped the rules.)
+    source = payload.get("source")
+    keep = source in ("resume", "compact", "fork")
+    sid = payload.get("session_id")
+    sid = sid if isinstance(sid, str) else None
+    claude_session.record_start(
+        sid,
+        _hook_dir(payload),
+        payload.get("transcript_path"),
+        slug,
+        reset=not keep,
+    )
+    with contextlib.suppress(Exception):
+        _export_path()
     # DECISION: also record the transcript at start, because /checkout runs inside a live session,
     # before SessionEnd fires. ended_at and other fields are kept.
     with contextlib.suppress(Exception):
         _record(cwd, payload, started_at=_now())
-    fetched = _fetch_total(slug)
-    title: str | None
-    if fetched is None:
-        brief = _cached_brief(slug)
-        title = _cached_title(slug)
-    else:
-        brief, title = fetched
+    brief, title, saved, fetched = _fetch_or_cache(slug)
+    activity.record("hook", "hook:session-start", fetched, None if fetched else "fetch_failed")
+    if fetched and brief is not None:
+        if not keep:
+            claude_session.set_base(sid, saved)
         try:
             cache = _cache_file(slug)
             cache.parent.mkdir(parents=True, exist_ok=True)
@@ -156,19 +335,25 @@ def _session_start(payload: dict[str, Any]) -> None:
     if not brief:
         return
     text = brief if brief.endswith("\n") else brief + "\n"
-    text += _outdated_hint()
-    if payload.get("source") == "startup" and title and not payload.get("session_title"):
-        # Decision 27: name the chat (same effect as /rename) unless the user already did.
-        out = {
-            "hookSpecificOutput": {
-                "hookEventName": "SessionStart",
-                "additionalContext": text,
-                "sessionTitle": title,
-            }
-        }
-        sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
-        return
-    sys.stdout.write(text)
+    # Decision 27: name the chat (same effect as /rename) unless the user already did.
+    name = title if source == "startup" and title and not payload.get("session_title") else None
+    _emit_part(text, 1, hint=_outdated_hint(), title=name)
+
+
+def _session_part(part: int) -> Any:
+    """Hook `session-start-<part>`: only prints its part. No side effects; the cache is the
+    fallback."""
+
+    def run(payload: dict[str, Any]) -> None:
+        slug = safe_linked_slug(_hook_dir(payload).resolve())
+        if slug is None:
+            return
+        brief, _, _, _ = _fetch_or_cache(slug)
+        if not brief:
+            return
+        _emit_part(brief if brief.endswith("\n") else brief + "\n", part, hint="", title=None)
+
+    return run
 
 
 def _user_prompt_submit(payload: dict[str, Any]) -> None:
@@ -196,12 +381,16 @@ def _brief_lines(slug: str, *markers: str) -> list[str]:
     lines = [ln.strip() for ln in text.splitlines()]
     found: list[str] = []
     for marker in markers:
+        hit = ""
         for i, ln in enumerate(lines):
-            if ln.startswith("#") and ln.lstrip("#").strip().lower() == marker:
+            if ln.startswith("## ") and ln[3:].strip().lower() == marker:
                 body = next((b for b in lines[i + 1 :] if b), "")
                 if body and not body.startswith("#"):
-                    found.append(f"{ln.lstrip('#').strip()}: {body}")
-                break
+                    hit = f"{ln[3:].strip()}: {body}"
+                # No break: the LAST match wins. The rules at the top of the brief are the
+                # user's text and may contain a heading of the same name.
+        if hit:
+            found.append(hit)
     return found
 
 
@@ -229,6 +418,9 @@ def _session_end(payload: dict[str, Any]) -> None:
 
 _HOOKS = {
     "session-start": _session_start,
+    "session-start-2": _session_part(2),
+    "session-start-3": _session_part(3),
+    "session-start-4": _session_part(4),
     "pre-compact": _pre_compact,
     "session-end": _session_end,
     "user-prompt-submit": _user_prompt_submit,
@@ -242,8 +434,11 @@ def run_hook(name: str) -> int:
             return 0
         handler = _HOOKS.get(name)
         if handler is not None:
-            handler(_read_payload())
-            sys.stdout.flush()
+            try:
+                handler(_read_payload())
+                sys.stdout.flush()
+            except BaseException as e:
+                activity.record("hook", f"hook:{name}", False, type(e).__name__)
     except BaseException:
         pass
     return 0

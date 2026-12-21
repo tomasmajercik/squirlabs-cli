@@ -11,14 +11,19 @@ from sqr.ui import console, header
 
 
 def _card(task: dict[str, Any]) -> None:
-    console.print(f"  [cyan]#{task['id']}[/cyan] ", end="")
+    console.print(f"  [cyan]#{task.get('number', task['id'])}[/cyan] ", end="")
     console.print(task["title"], markup=False, end="")
+    note = _fmt.assignee_note(task)
+    if note:
+        console.print(f"  {note}", style="magenta", end="")
     if task["column"] == "done" and task.get("verified_at"):
         console.print("  ✓ verified", style="dim", end="")
     console.print()
     if task["column"] == "decision" and task.get("question_md"):
         console.print("      ? ", style="yellow", end="")
         console.print(_fmt.first_line(task["question_md"]), markup=False)
+        if _fmt.option_list(task):
+            console.print(f"        {_fmt.options_inline(task)}", markup=False, style="dim")
     elif task["column"] == "issue" and task.get("blocker_md"):
         console.print("      ! ", style="red", end="")
         console.print(_fmt.first_line(task["blocker_md"]), markup=False)
@@ -36,9 +41,16 @@ def board(
     header(f"{resolved} · board")
     active = next((s for s in subgoals if s.get("status") == "active"), None)
     if active:
-        console.print("[bold]Heading to[/bold] ", end="")
+        console.print(f"[bold]Heading to[/bold] sub-goal {active.get('number', '?')}: ", end="")
         console.print(active["title"], markup=False, end="")
-        console.print(f"  [dim]{active.get('tasks_done', 0)}/{active.get('tasks_total', 0)}[/dim]")
+        console.print(
+            f"  [dim]{active.get('tasks_done', 0)}/{active.get('tasks_total', 0)}[/dim]", end=""
+        )
+        if active.get("due_on"):
+            console.print(f"  [dim]due {active['due_on']}[/dim]", end="")
+            if _fmt.is_overdue(active):
+                console.print("  [red]overdue[/red]", end="")
+        console.print()
         console.print()
     by_col: dict[str, list[dict[str, Any]]] = {c: [] for c in _fmt.COLUMNS}
     for t in tasks:

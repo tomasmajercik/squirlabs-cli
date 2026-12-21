@@ -2,6 +2,7 @@
 
 import os
 import stat
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -21,8 +22,9 @@ def test_config_dir_respects_xdg(home: Path) -> None:
 
 def test_credentials_file_is_private(home: Path) -> None:
     config.set_profile_credentials("local", agent_token="x")
-    mode = stat.S_IMODE(os.stat(config.credentials_path()).st_mode)
-    assert mode == 0o600
+    if sys.platform != "win32":  # Windows has no 600 mode
+        mode = stat.S_IMODE(os.stat(config.credentials_path()).st_mode)
+        assert mode == 0o600
 
 
 def test_default_profile_is_local(home: Path) -> None:

@@ -34,7 +34,7 @@ def test_rewrite_goal_text(respx_mock: respx.MockRouter, run: Run) -> None:
     route = mock_post(respx_mock)
     r = run("propose", "rewrite-goal", "--text", "New goal", "--why", "scope", "-p", "maths")
     assert r.exit_code == 0, r.stderr
-    assert "Proposal #4 stashed for the user's review." in r.stdout
+    assert "Proposal 4 stashed for the user's review." in r.stdout
     assert json.loads(route.calls.last.request.content) == {
         "kind": "rewrite_goal",
         "payload": {"top_goal_md": "New goal"},
@@ -82,6 +82,18 @@ def test_add_subgoal(respx_mock: respx.MockRouter, run: Run, linked: Callable[[s
     }
 
 
+def mock_subs(respx_mock: respx.MockRouter) -> None:
+    respx_mock.get(f"{API_URL}/projects/maths/subgoals").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {"id": 30, "number": 3, "title": "Past exams", "status": "planned"},
+                {"id": 31, "number": 4, "title": "Notes", "status": "planned"},
+            ],
+        )
+    )
+
+
 @pytest.mark.parametrize(
     ("cmd", "kind"),
     [("activate-subgoal", "activate_subgoal"), ("complete-subgoal", "complete_subgoal")],
@@ -90,11 +102,34 @@ def test_activate_complete(
     respx_mock: respx.MockRouter, run: Run, linked: Callable[[str], None], cmd: str, kind: str
 ) -> None:
     linked("maths")
+    mock_subs(respx_mock)
     route = mock_post(respx_mock)
     r = run("propose", cmd, "3", "--why", "w")
     assert r.exit_code == 0, r.stderr
     body = json.loads(route.calls.last.request.content)
-    assert body["kind"] == kind and body["payload"] == {"subgoal_id": 3}
+    assert body["kind"] == kind and body["payload"] == {"subgoal_id": 30}
+    r = run("propose", cmd, "past", "--why", "w")
+    assert r.exit_code == 0, r.stderr
+    assert json.loads(route.calls.last.request.content)["payload"] == {"subgoal_id": 30}
+
+
+def test_set_deadline_and_due(
+    respx_mock: respx.MockRouter, run: Run, linked: Callable[[str], None]
+) -> None:
+    linked("maths")
+    mock_subs(respx_mock)
+    route = mock_post(respx_mock)
+    r = run("propose", "set-deadline", "#3", "2027-01-31", "--why", "w")
+    assert r.exit_code == 0, r.stderr
+    body = json.loads(route.calls.last.request.content)
+    assert body["kind"] == "set_deadline"
+    assert body["payload"] == {"subgoal_id": 30, "due_on": "2027-01-31"}
+    assert run("propose", "set-deadline", "3", "none", "--why", "w").exit_code == 0
+    assert json.loads(route.calls.last.request.content)["payload"]["due_on"] is None
+    assert run("propose", "set-deadline", "3", "31.1.2027", "--why", "w").exit_code == 1
+    r = run("propose", "add-subgoal", "T", "--due", "2027-02-01", "--why", "w")
+    assert r.exit_code == 0, r.stderr
+    assert json.loads(route.calls.last.request.content)["payload"]["due_on"] == "2027-02-01"
 
 
 def test_review_lists_pending(
@@ -148,3 +183,71 @@ def test_review_reject_as_agent_gets_hint(respx_mock: respx.MockRouter, run: Run
     )
     r = run("review", "reject", "4")
     assert r.exit_code == 1 and "--as-me" in r.stderr
+
+
+# --- setup proposal (#104) ------------------------------------------------------------------
+
+
+def test_propose_setup(respx_mock: respx.MockRouter, run: Run) -> None:
+    route = respx_mock.post(f"{API_URL}/projects/maths/proposals").mock(
+        return_value=httpx.Response(201, json=proposal(8, "setup", {}))
+    )
+    r = run(
+        "propose", "setup", "--goal", "Pass the exam", "--subgoal", "Past papers",
+        "--task", "Solve 2019", "--task", "Solve 2020", "-p", "maths",
+    )  # fmt: skip
+    assert r.exit_code == 0, r.stderr
+    assert "Proposal 8" in r.stdout
+    assert "sqr --as-me review accept 8" in r.stdout and "Console" in r.stdout
+    body = json.loads(route.calls.last.request.content)
+    assert body["kind"] == "setup" and body["why"]
+    assert body["payload"] == {
+        "top_goal_md": "Pass the exam",
+        "subgoal": {"title": "Past papers"},
+        "tasks": [{"title": "Solve 2019"}, {"title": "Solve 2020"}],
+    }
+    assert route.calls.last.request.headers["Authorization"] == f"Bearer {AGENT_TOKEN}"
+
+
+def test_propose_setup_only_tasks(respx_mock: respx.MockRouter, run: Run) -> None:
+    route = mock_post(respx_mock)
+    assert run("propose", "setup", "--task", "One", "-p", "maths").exit_code == 0
+    assert json.loads(route.calls.last.request.content)["payload"] == {"tasks": [{"title": "One"}]}
+
+
+def test_propose_setup_bad(run: Run) -> None:
+    assert "Nothing to propose" in run("propose", "setup", "-p", "maths").stderr
+    assert run("propose", "setup", "--goal", " ", "-p", "maths").exit_code == 1
+    many = [x for i in range(16) for x in ("--task", f"t{i}")]
+    r = run("propose", "setup", *many, "-p", "maths")
+    assert r.exit_code == 1 and "at most 15" in r.stderr
+    assert run("propose", "setup", "--task", "x" * 201, "-p", "maths").exit_code == 1
+
+
+def test_review_shows_setup(respx_mock: respx.MockRouter, run: Run) -> None:
+    respx_mock.get(f"{API_URL}/projects/maths/proposals").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                proposal(
+                    5,
+                    "setup",
+                    {
+                        "top_goal_md": "Pass",
+                        "subgoal": {"title": "Papers"},
+                        "tasks": [{"title": "Solve 2019"}],
+                    },
+                )
+            ],
+        )
+    )
+    r = run("review", "-p", "maths")
+    assert r.exit_code == 0, r.stderr
+    for text in (
+        "set up this project",
+        "Top goal: Pass",
+        "Sub-goal: Papers",
+        "Tasks (1):",
+        "- Solve 2019",
+    ):
+        assert text in r.stdout

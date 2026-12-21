@@ -3,6 +3,7 @@
 import json
 import os
 import stat
+import sys
 from collections.abc import Callable
 from typing import Any
 
@@ -76,7 +77,8 @@ def test_device_flow_pending_then_paired(
     assert _no_wait == [3.0, 3.0]
     assert json.loads(start_route.calls.last.request.content) == {"agent_name": "qa laptop"}
     path = config.credentials_path()
-    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    if sys.platform != "win32":  # Windows has no 600 mode
+        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
     prof = config.get_profile("qa")
     assert (prof.agent_name, prof.agent_token) == ("qa laptop", "agent-tok")
     assert (prof.user_token, prof.email) == ("user-tok", "me@example.com")
@@ -238,7 +240,8 @@ def test_logout_removes_only_active_env(respx_mock: respx.MockRouter, run: Run) 
     r = run("logout")  # no HTTP mocked: any request would raise
     assert r.exit_code == 0, r.stderr
     assert "Logged out of env 'qa': removed agent 'qa laptop' credentials." in r.stdout
-    assert stat.S_IMODE(os.stat(config.credentials_path()).st_mode) == 0o600
+    if sys.platform != "win32":  # Windows has no 600 mode
+        assert stat.S_IMODE(os.stat(config.credentials_path()).st_mode) == 0o600
     creds = config.load_credentials()["profiles"]
     assert "qa" not in creds and creds["prod"]["agent_token"] == "pa"
     assert config.load_config()["profiles"]["qa"]["api_url"] == API_URL

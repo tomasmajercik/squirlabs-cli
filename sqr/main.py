@@ -5,15 +5,19 @@ from typing import Annotated
 
 import typer
 
+from sqr import __version__
 from sqr.commands import (
     board,
     checkin,
+    feedback,
     goals,
     integration,
+    library,
     loop,
     overview,
     proposals,
     questions,
+    remind,
     setup,
     spaces,
     tasks,
@@ -26,12 +30,12 @@ def _version() -> str:
     try:
         return metadata.version("sqr")
     except metadata.PackageNotFoundError:
-        return "unknown"
+        return __version__
 
 
 def _version_callback(value: bool) -> None:
     if value:
-        typer.echo(f"sqr {_version()}")
+        typer.echo(f"sqr {_version()} (beta)")
         raise typer.Exit()
 
 
@@ -79,12 +83,15 @@ for _module in (
     goals,
     tasks,
     questions,
+    remind,
     board,
     undo,
     proposals,  # propose, review, web (worker B)
     checkin,  # checkin (worker B)
     integration,  # context, hook, install, uninstall (worker A)
+    library,  # library list/show/diagram
     loop,  # checkout, _checkout-worker, handoff (worker C)
+    feedback,  # feedback (#98)
 ):
     _module.register(app)
 

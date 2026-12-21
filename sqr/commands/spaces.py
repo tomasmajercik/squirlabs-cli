@@ -23,7 +23,7 @@ def add(name: Annotated[str, typer.Argument(help="Name of the new space.")]) -> 
 
 @space_app.command("rules")
 def rules(name: Annotated[str, typer.Argument(help="Name of the space.")]) -> None:
-    """Edit a space's working-style rules in $EDITOR (owner only: use --as-me)."""
+    """Edit a space's own rule in $EDITOR (owner only: use --as-me)."""
     client = api.client()
     space = find_space(client, name)
     new = edit_text(space.get("rules_md") or "")
@@ -32,6 +32,10 @@ def rules(name: Annotated[str, typer.Argument(help="Name of the space.")]) -> No
         return
     client.patch(f"/spaces/{space['id']}", {"rules_md": new})
     ok(f"Rules for '{space['name']}' saved.")
+    console.print(
+        "[dim]More rules and workflows, and which ones apply, are in the Console "
+        "(Workflows & Rules).[/dim]"
+    )
 
 
 @space_app.command("list")

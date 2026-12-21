@@ -1,5 +1,6 @@
 """sqr context."""
 
+import time
 from collections.abc import Callable
 
 import httpx
@@ -28,6 +29,9 @@ def test_context_linked(
     assert r.stdout == BRIEF
     assert route.calls.last.request.headers["Authorization"] == f"Bearer {AGENT_TOKEN}"
     assert (paths.cache_dir() / "maths.md").read_text() == BRIEF
+    # the local date decides "overdue"; the API level is sent so the server accepts us
+    assert route.calls.last.request.url.params["today"] == time.strftime("%Y-%m-%d")
+    assert route.calls.last.request.headers["X-Sqr-Api"] == "2"
 
 
 def test_context_slug_and_as_me(respx_mock: respx.MockRouter, run: Run) -> None:

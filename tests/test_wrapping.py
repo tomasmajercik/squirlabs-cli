@@ -31,6 +31,7 @@ def test_checkout_log_path_stays_whole(
 
     monkeypatch.setattr(subprocess, "Popen", FakePopen)
     linked("maths")
+    respx_mock.get(f"{API_URL}/meta").respond(200, json={"api": 2})
     respx_mock.post(f"{API_URL}/projects/maths/sessions").respond(201, json={"id": 42})
     res = run("checkout", "n")
     assert res.exit_code == 0, res.output

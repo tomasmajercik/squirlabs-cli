@@ -6,6 +6,7 @@ Transcripts can contain secrets. Nothing here logs transcript or prompt text, on
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -17,21 +18,19 @@ import httpx
 import typer
 from pydantic import BaseModel, Field, ValidationError
 
-from sqr import api, config, paths
+from sqr import api, claude_session, config, localtime, paths
 from sqr.state import state
 
 MAX_TRANSCRIPT_CHARS = 100_000
 DEFAULT_TIMEOUT = 600
-COLUMNS = ("ideas", "todo", "in_progress", "decision", "issue", "validation", "done")
-Column = Literal["ideas", "todo", "in_progress", "decision", "issue", "validation", "done"]
+COLUMNS = ("ideas", "todo", "decision", "in_progress", "issue", "validation", "done")
+Column = Literal["ideas", "todo", "decision", "in_progress", "issue", "validation", "done"]
 
 
 # --- Transcript lookup -------------------------------------------------------------------------
 
 
-def encode_cwd(cwd: str | Path) -> str:
-    """How Claude Code names a project folder: every non-alphanumeric char becomes '-'."""
-    return re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
+encode_cwd = paths.encode_cwd
 
 
 def _newest_jsonl(folder: Path) -> Path | None:
@@ -86,6 +85,24 @@ def find_transcript(cwd: Path, root: Path | None) -> tuple[Path | None, str | No
     if best is not None:
         return best, best.stem
     return None, None
+
+
+def resolve_session(
+    cwd: Path, root: Path | None, slug: str | None = None
+) -> tuple[Path | None, str | None]:
+    """(transcript path, claude session id) of the session this command runs in.
+
+    The id comes from the environment (Claude Code sets it for its Bash tool); without it the
+    older lookup by folder and state.json is used."""
+    sid = claude_session.current_id()
+    if sid is None:
+        return find_transcript(cwd, root)
+    rec = claude_session.ensure(sid, cwd, slug)
+    tp = rec.get("transcript_path")
+    if isinstance(tp, str) and Path(tp).is_file():
+        return Path(tp), sid
+    found, _ = find_transcript(cwd, root)
+    return (found if found and found.stem == sid else None), sid
 
 
 # --- Condensing ----------------------------------------------------------------------------------
@@ -144,15 +161,21 @@ def build_prompt(
     subgoals: list[dict[str, Any]],
     transcript: str,
 ) -> str:
+    """The prompt for the background summariser. Tasks and sub-goals are shown by number."""
+    sub_num = {s["id"]: s.get("number") for s in subgoals}
     task_lines = (
         "\n".join(
-            f"{t['id']} | {t.get('column')} | {t.get('subgoal_id') or '-'} | {t.get('title')}"
+            f"{t.get('number')} | {t.get('column')} | {sub_num.get(t.get('subgoal_id')) or '-'}"
+            f" | {t.get('assignee') or 'anyone'} | {t.get('title')}"
             for t in tasks
         )
         or "(no tasks yet)"
     )
     sub_lines = (
-        "\n".join(f"{s['id']} | {s.get('status')} | {s.get('title')}" for s in subgoals)
+        "\n".join(
+            f"{s.get('number')} | {s.get('status')} | {s.get('due_on') or '-'} | {s.get('title')}"
+            for s in subgoals
+        )
         or "(no sub-goals yet)"
     )
     values = {
@@ -167,26 +190,58 @@ def build_prompt(
     return re.sub(r"\{\{(\w+)\}\}", lambda m: values.get(m.group(1), m.group(0)), out)
 
 
+# --- The full context (seven sections) -----------------------------------------------------------
+
+SECTIONS = ("Context", "User", "Done", "In progress", "Next", "Files", "Open questions")
+REQUIRED_SECTIONS = ("Context", "Next")
+
+
+def section_bodies(text: str) -> dict[str, str]:
+    """`## Heading` -> body text (lower-case heading names). Headings inside code fences are not
+    headings."""
+    out: dict[str, list[str]] = {}
+    current: str | None = None
+    fenced = False
+    for line in text.splitlines():
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        m = None if fenced else re.match(r"^##\s+(?!#)(.+?)\s*$", line)
+        if m:
+            current = str(m.group(1)).strip().lower()
+            out[current] = out.get(current, [])
+        elif current is not None:
+            out[current].append(line)
+    return {k: "\n".join(v).strip() for k, v in out.items()}
+
+
+def check_context(text: str) -> tuple[list[str], list[str]]:
+    """(required sections that are missing or empty, other sections that are missing)."""
+    bodies = section_bodies(text)
+    required = [h for h in REQUIRED_SECTIONS if not bodies.get(h.lower())]
+    other = [h for h in SECTIONS if h not in REQUIRED_SECTIONS and h.lower() not in bodies]
+    return required, other
+
+
 # --- Result model --------------------------------------------------------------------------------
 
 
 class NextStep(BaseModel):
     title: str
     why: str = ""
-    task_id: int | None = None
+    task: int | None = None  # task number
 
 
 class TaskChange(BaseModel):
     op: Literal["add", "move", "edit"]
-    task_id: int | None = None
+    task: int | None = None  # task number
     title: str | None = None
     column: Column | None = None
-    subgoal_id: int | None = None
+    subgoal: int | None = None  # sub-goal number
     notes: str | None = None
 
 
 class Question(BaseModel):
-    task_id: int
+    task: int  # task number
     question: str
 
 
@@ -198,6 +253,7 @@ class Proposal(BaseModel):
 
 class CheckoutResult(BaseModel):
     summary: str
+    context: Any = None  # only used when it is a string with the required sections
     next_step: NextStep
     task_changes: list[TaskChange] = Field(default_factory=list)
     questions: list[Question] = Field(default_factory=list)
@@ -268,9 +324,12 @@ def apply_result(
     session_id: int,
     result: CheckoutResult,
     tasks: list[dict[str, Any]],
+    subgoals: list[dict[str, Any]],
 ) -> None:
-    """Apply task changes, questions and proposals. A rejected change is logged and skipped."""
-    by_id = {t["id"]: t for t in tasks}
+    """Apply task changes, questions and proposals. The result speaks in numbers; they are mapped
+    to ids here. A rejected change or an unknown number is logged and skipped."""
+    by_num = {t["number"]: t for t in tasks if "number" in t}
+    sub_ids = {s["number"]: s["id"] for s in subgoals if "number" in s}
     applied = skipped = 0
 
     def done(ok: bool, what: str) -> None:
@@ -283,6 +342,11 @@ def apply_result(
 
     for ch in result.task_changes:
         column = ch.column
+        sub_id: int | None = None
+        if ch.subgoal is not None:
+            sub_id = sub_ids.get(ch.subgoal)
+            if sub_id is None:
+                print(f"  note: unknown sub-goal {ch.subgoal}, left out", flush=True)
         if ch.op == "add":
             if not ch.title or not ch.title.strip():
                 done(False, "add without title")
@@ -292,22 +356,22 @@ def apply_result(
                 "column": "todo" if column in (None, "decision") else column,
                 "notes_md": ch.notes or "",
             }
-            if ch.subgoal_id is not None:
-                body["subgoal_id"] = ch.subgoal_id
+            if sub_id is not None:
+                body["subgoal_id"] = sub_id
             done(
                 _call(client, "POST", f"/projects/{slug}/tasks", body) is not None,
                 "add task rejected",
             )
             continue
-        task = by_id.get(ch.task_id) if ch.task_id is not None else None
+        task = by_num.get(ch.task) if ch.task is not None else None
         if task is None:
-            done(False, f"{ch.op} of unknown task {ch.task_id}")
+            done(False, f"{ch.op} of unknown task #{ch.task}")
             continue
         patch: dict[str, Any] = {}
         if ch.op == "move":
             # DECISION: a move to decision needs a question: use `questions`, else skip.
             if column is None or column == "decision":
-                done(False, f"move of #{ch.task_id} to decision/none")
+                done(False, f"move of #{ch.task} to decision/none")
                 continue
             patch["column"] = column
         else:
@@ -317,24 +381,32 @@ def apply_result(
                 # DECISION: edits append to existing notes instead of replacing them.
                 old = str(task.get("notes_md") or "").rstrip()
                 patch["notes_md"] = f"{old}\n\n{ch.notes}".strip()
-            if ch.subgoal_id is not None:
-                patch["subgoal_id"] = ch.subgoal_id
+            if sub_id is not None:
+                patch["subgoal_id"] = sub_id
             if column is not None and column != "decision":
                 patch["column"] = column
         if not patch:
-            done(False, f"empty {ch.op} of #{ch.task_id}")
+            done(False, f"empty {ch.op} of #{ch.task}")
             continue
-        done(_call(client, "PATCH", f"/tasks/{ch.task_id}", patch) is not None, f"#{ch.task_id}")
+        done(_call(client, "PATCH", f"/tasks/{task['id']}", patch) is not None, f"#{ch.task}")
 
     for q in result.questions:
-        if q.task_id not in by_id or not q.question.strip():
-            done(False, f"question on unknown task {q.task_id}")
+        qtask = by_num.get(q.task)
+        if qtask is None or not q.question.strip():
+            done(False, f"question on unknown task #{q.task}")
             continue
-        ok = _call(client, "POST", f"/tasks/{q.task_id}/ask", {"question": q.question.strip()})
-        done(ok is not None, f"ask on #{q.task_id} rejected")
+        ok = _call(client, "POST", f"/tasks/{qtask['id']}/ask", {"question": q.question.strip()})
+        done(ok is not None, f"ask on #{q.task} rejected")
 
     for p in result.proposals:
-        body = {"kind": p.kind, "payload": p.payload, "why": p.why, "session_id": session_id}
+        payload = dict(p.payload)
+        if p.kind in ("activate_subgoal", "complete_subgoal"):
+            sid = sub_ids.get(payload.get("subgoal"))  # type: ignore[arg-type]
+            if sid is None:
+                done(False, f"proposal {p.kind} for unknown sub-goal {payload.get('subgoal')}")
+                continue
+            payload = {"subgoal_id": sid}
+        body = {"kind": p.kind, "payload": payload, "why": p.why, "session_id": session_id}
         ok = _call(client, "POST", f"/projects/{slug}/proposals", body)
         done(ok is not None, f"proposal {p.kind} rejected")
     print(f"applied {applied} change(s), skipped {skipped}", flush=True)
@@ -370,12 +442,15 @@ def run_claude(prompt: str, cwd: Path) -> str:
         timeout = float(os.environ.get("SQR_CHECKOUT_TIMEOUT", DEFAULT_TIMEOUT))
     except ValueError:
         timeout = DEFAULT_TIMEOUT
+    cmd[0] = shutil.which(cmd[0]) or cmd[0]  # Windows: finds claude.exe / claude.cmd via PATHEXT
     try:
         proc = subprocess.run(
             cmd,
             input=prompt,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=timeout,
             cwd=cwd if cwd.is_dir() else None,
             env={**os.environ, "SQR_HEADLESS": "1"},
@@ -399,7 +474,7 @@ def _process(session_id: int, job: dict[str, Any], client: api.Api) -> None:
     slug = str(job["slug"])
     root = Path(job.get("project_root") or job.get("cwd") or ".")
     t0 = time.monotonic()
-    brief = client.get_text(f"/projects/{slug}/context")
+    brief = client.get_text(f"/projects/{slug}/context", **localtime.context_params())
     tasks = client.get(f"/projects/{slug}/tasks")
     subgoals = client.get(f"/projects/{slug}/subgoals")
     print(f"fetched context ({len(brief)} chars), {len(tasks)} tasks, {len(subgoals)} sub-goals")
@@ -427,23 +502,32 @@ def _process(session_id: int, job: dict[str, Any], client: api.Api) -> None:
         f"{len(result.proposals)} proposals",
         flush=True,
     )
-    apply_result(client, slug, session_id, result, tasks)
-    step_task = result.next_step.task_id
-    if step_task is not None and step_task not in {t.get("id") for t in tasks}:
+    apply_result(client, slug, session_id, result, tasks, subgoals)
+    by_num = {t["number"]: t["id"] for t in tasks if "number" in t}
+    step_task = result.next_step.task
+    step_id = by_num.get(step_task) if step_task is not None else None
+    if step_task is not None and step_id is None:
         # Not one of this project's tasks: "Go" at check-in would move some other task.
-        print(f"  next step: dropped unknown task {step_task}", flush=True)
-        result.next_step.task_id = None
-    patched = _call(
-        client,
-        "PATCH",
-        f"/sessions/{session_id}",
-        {
-            "status": "ready",
-            "summary_md": result.summary,
-            "next_step": result.next_step.model_dump(),
-            "error": None,
+        print(f"  next step: dropped unknown task #{step_task}", flush=True)
+    patch: dict[str, Any] = {
+        "status": "ready",
+        "summary_md": result.summary,
+        "next_step": {
+            "title": result.next_step.title,
+            "why": result.next_step.why,
+            "task_id": step_id,
         },
-    )
+        "error": None,
+    }
+    if isinstance(result.context, str) and result.context.strip():
+        missing, _ = check_context(result.context)
+        if missing:
+            print(f"  context dropped: missing {', '.join(missing)}", flush=True)
+        else:
+            patch["context_md"] = result.context
+    else:
+        print("  no full context in the answer; saving the summary only", flush=True)
+    patched = _call(client, "PATCH", f"/sessions/{session_id}", patch)
     if patched is None:
         raise WorkerError("Could not save the result to the server")
     print(f"session {session_id} ready in {time.monotonic() - t0:.1f}s", flush=True)
@@ -490,14 +574,23 @@ def spawn_worker(session_id: int, env: str, root: Path) -> Path:
     """Start the detached worker. Returns the log path."""
     log = paths.logs_dir() / f"checkout-{session_id}.log"
     log.parent.mkdir(parents=True, exist_ok=True)
+    detach: dict[str, Any]
+    if paths.is_windows():
+        # No fork or setsid on Windows: a new process group without a console window.
+        flags = getattr(subprocess, "DETACHED_PROCESS", 0x8)
+        flags |= getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200)
+        flags |= getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+        detach = {"creationflags": flags}
+    else:
+        detach = {"start_new_session": True}
     with log.open("ab") as out:
         subprocess.Popen(
             [sys.executable, "-m", "sqr", "--env", env, "_checkout-worker", str(session_id)],
-            start_new_session=True,
             stdin=subprocess.DEVNULL,
             stdout=out,
             stderr=out,
             cwd=root if root.is_dir() else None,
+            **detach,
         )
     return log
 

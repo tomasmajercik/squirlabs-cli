@@ -17,7 +17,7 @@ def undo(event_id: Annotated[int, typer.Argument(help="Event id (see `sqr task s
     if task is None:
         ok("Undone. The task was removed.")
     else:
-        ok(f"Undone. #{task['id']} is back the way it was.")
+        ok(f"Undone. #{task.get('number', task['id'])} is back the way it was.")
 
 
 def register(app: typer.Typer) -> None:

@@ -8,7 +8,7 @@ from typing import Annotated
 import typer
 from rich.markup import escape
 
-from sqr import api, install, paths
+from sqr import api, install, localtime, paths
 from sqr.project import resolve_slug
 from sqr.ui import console, fail, ok
 
@@ -25,7 +25,8 @@ def context(
 ) -> None:
     """Print the agent brief for a project (Markdown)."""
     target = resolve_slug(slug or project)
-    brief = api.client().get_text(f"/projects/{target}/context")
+    # The local date decides "overdue"; the offset says which day the saved contexts belong to.
+    brief = api.client().get_text(f"/projects/{target}/context", **localtime.context_params())
     sys.stdout.write(brief if brief.endswith("\n") else brief + "\n")
     try:
         cache = paths.cache_dir() / f"{target}.md"
@@ -40,6 +41,18 @@ def hook(name: Annotated[str, typer.Argument()] = "") -> None:
     from sqr.hooks import run_hook
 
     raise typer.Exit(run_hook(name))
+
+
+def _report_old_commands(result: install.Result) -> None:
+    for path in result.removed:
+        if path.stem in install.OLD_COMMAND_NAMES:
+            ok(f"Removed the old /{path.stem} command ({escape(_tilde(path))}).", soft_wrap=True)
+    for old, new in result.renamed:
+        console.print(
+            f"[yellow]![/yellow] /{old.stem} was edited, so it was kept as {escape(_tilde(new))}. "
+            "The command is gone; use /checkout and /checkin.",
+            soft_wrap=True,
+        )
 
 
 def install_cmd(
@@ -63,8 +76,9 @@ def install_cmd(
             fail(str(e))
         if res is None:
             sys.stderr.write("sqr is not installed in Claude Code; nothing to refresh.\n")
-        elif res.changed or res.written:
+        elif res.changed or res.written or res.removed or res.renamed:
             ok("Hooks and slash commands updated.")
+            _report_old_commands(res)
         else:
             ok("Hooks and slash commands are up to date.")
         return
@@ -85,6 +99,7 @@ def install_cmd(
         ok("Hooks were already in place.")
     for path in result.written:
         ok(f"Slash command stashed: {escape(_tilde(path))}", soft_wrap=True)
+    _report_old_commands(result)
     for path in result.skipped:
         console.print(
             f"[yellow]![/yellow] Left {escape(_tilde(path))} alone: it is not managed by sqr.",
@@ -102,8 +117,9 @@ def uninstall_cmd() -> None:
         console.print(
             f"[dim]Backed up settings to {escape(_tilde(result.backup))}[/dim]", soft_wrap=True
         )
-    if result.changed or result.removed:
+    if result.changed or result.removed or result.renamed:
         ok("Acorns returned. sqr hooks and slash commands removed.")
+        _report_old_commands(result)
     else:
         ok("Nothing to remove.")
     for path in result.skipped:

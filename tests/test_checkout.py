@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -16,6 +17,15 @@ from tests.conftest import API_URL
 
 FAKE = Path(__file__).parent / "fake_claude" / "claude"
 SESSION_ID = 7
+
+
+def fake_claude_bin(folder: Path) -> str:
+    """The fake `claude`: the script itself on POSIX (shebang), a .cmd wrapper on Windows."""
+    if not sys.platform.startswith("win"):
+        return str(FAKE)
+    wrapper = folder / "claude.cmd"
+    wrapper.write_text(f'@echo off\r\n"{sys.executable}" "{FAKE}" %*\r\n', encoding="utf-8")
+    return str(wrapper)
 
 
 def _line(role: str, content: Any, **extra: Any) -> str:
@@ -114,16 +124,18 @@ def test_prompt_has_rules_note_and_ids() -> None:
     prompt = checkout.build_prompt(
         "left off at 3.14 {{BRIEF}}",
         "the brief",
-        [{"id": 5, "column": "todo", "title": "Do thing", "subgoal_id": 2}],
-        [{"id": 2, "status": "active", "title": "Sub"}],
+        [{"id": 5, "number": 15, "column": "todo", "title": "Do thing", "subgoal_id": 2}],
+        [{"id": 2, "number": 4, "status": "active", "title": "Sub", "due_on": "2027-01-10"}],
         "USER: hello",
     )
     assert "## How to work with sqr" in prompt
     assert "Never to done." not in prompt
-    assert "mv <id> done" in prompt
+    assert "mv <n> done" in prompt
+    assert "Tasks only the user can do are never started by you" in prompt
     assert "left off at 3.14 {{BRIEF}}" in prompt
-    assert "5 | todo | 2 | Do thing" in prompt
-    assert "2 | active | Sub" in prompt
+    assert "15 | todo | 4 | anyone | Do thing" in prompt
+    assert "5 | todo | 2" not in prompt  # ids are not shown
+    assert "4 | active | 2027-01-10 | Sub" in prompt
     assert "USER: hello" in prompt
     assert "Do NOT use any tools" in prompt
     assert "no code fences" in prompt
@@ -139,11 +151,18 @@ def test_extract_json_object_variants() -> None:
 # --- worker --------------------------------------------------------------------------------------
 
 TASKS = [
-    {"id": 1, "column": "in_progress", "title": "T1", "subgoal_id": 1, "notes_md": ""},
-    {"id": 2, "column": "todo", "title": "T2", "subgoal_id": 1, "notes_md": "old"},
-    {"id": 3, "column": "todo", "title": "T3", "subgoal_id": None, "notes_md": ""},
+    {
+        "id": 1,
+        "number": 11,
+        "column": "in_progress",
+        "title": "T1",
+        "subgoal_id": 1,
+        "notes_md": "",
+    },
+    {"id": 2, "number": 12, "column": "todo", "title": "T2", "subgoal_id": 1, "notes_md": "old"},
+    {"id": 3, "number": 13, "column": "todo", "title": "T3", "subgoal_id": None, "notes_md": ""},
 ]
-SUBGOALS = [{"id": 1, "status": "active", "title": "Sub"}]
+SUBGOALS = [{"id": 1, "number": 3, "status": "active", "title": "Sub"}]
 
 
 @pytest.fixture
@@ -164,7 +183,7 @@ def job(home: Path, logged_in: None, monkeypatch: pytest.MonkeyPatch) -> Path:
             "note": "3.14 still wrong",
         },
     )
-    monkeypatch.setenv("SQR_CLAUDE_BIN", str(FAKE))
+    monkeypatch.setenv("SQR_CLAUDE_BIN", fake_claude_bin(home.parent))
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "ok")
     return tp
 
@@ -200,7 +219,9 @@ def test_worker_ok_applies_everything(
     final = bodies(r["session"])[-1]
     assert final["status"] == "ready"
     assert final["summary_md"].startswith("Finished exercises")
-    assert final["next_step"]["task_id"] == 1
+    assert final["next_step"]["task_id"] == 1  # number 11 -> id 1
+    assert final["context_md"].startswith("## Context\n")
+    assert "## Next\n#11:" in final["context_md"]
     assert bodies(r["task_add"]) == [
         {
             "title": "Re-read example 3.6",
@@ -215,7 +236,8 @@ def test_worker_ok_applies_everything(
     }
     assert patches[1] == {"column": "done"}
     assert patches[2] == {"notes_md": "old\n\nUse the lecture method"}
-    assert 3 not in patches and 999 not in patches  # decision move skipped; unknown id skipped
+    assert 3 not in patches and 999 not in patches  # decision move skipped; unknown number skipped
+    assert [str(c.request.url).rsplit("/", 2)[1] for c in r["ask"].calls] == ["2"]
     assert bodies(r["ask"]) == [{"question": "Textbook method or lecture method?"}]
     assert bodies(r["prop"]) == [
         {
@@ -341,25 +363,35 @@ def test_checkout_command(
         paths.claude_dir() / "projects" / checkout.encode_cwd(home.resolve()) / "S9.jsonl",
         [_line("user", "hi")],
     )
-    route = respx_mock.post(f"{API_URL}/projects/maths/sessions").respond(201, json={"id": 42})
+    respx_mock.get(f"{API_URL}/meta").respond(200, json={"api": 2})
+    route = respx_mock.post(f"{API_URL}/projects/maths/sessions").respond(
+        201, json={"id": 42, "short_id": "a1b2c3d"}
+    )
     t0 = time.monotonic()
     res = run("checkout", "left off here")
     assert time.monotonic() - t0 < 1.0
     assert res.exit_code == 0, res.output
     assert "Stashed. Squirreling it away in the background." in res.stdout
+    assert "a1b2c3d" in res.stdout and "sqr checkin a1b2c3d --open" in res.stdout
     assert json.loads(route.calls[0].request.content) == {
         "kind": "checkout",
         "status": "processing",
         "note": "left off here",
         "claude_session_id": "S9",
         "cwd": str(home.resolve()),
+        "start_cwd": None,
     }
     jobf = paths.read_json(checkout.job_path(42))
     assert jobf["slug"] == "maths" and jobf["note"] == "left off here"
     assert jobf["transcript_path"] == str(tp) and jobf["env"] == "local"
     args, kw = popen_calls[0]
     assert args[1:] == ["-m", "sqr", "--env", "local", "_checkout-worker", "42"]
-    assert kw["start_new_session"] is True and kw["stdin"] == subprocess.DEVNULL
+    if sys.platform.startswith("win"):
+        assert kw["creationflags"] & 0x8 and kw["creationflags"] & 0x200  # DETACHED, NEW GROUP
+        assert "start_new_session" not in kw
+    else:
+        assert kw["start_new_session"] is True
+    assert kw["stdin"] == subprocess.DEVNULL
     assert kw["cwd"] == home.resolve()
 
 
@@ -371,7 +403,10 @@ def test_checkout_without_transcript_still_proceeds(
     popen_calls: list[tuple[list[str], dict[str, Any]]],
 ) -> None:
     linked("maths")
-    respx_mock.post(f"{API_URL}/projects/maths/sessions").respond(201, json={"id": 3})
+    respx_mock.get(f"{API_URL}/meta").respond(200, json={"api": 2})
+    respx_mock.post(f"{API_URL}/projects/maths/sessions").respond(
+        201, json={"id": 3, "short_id": "abc1234"}
+    )
     assert run("checkout", "n").exit_code == 0
     assert paths.read_json(checkout.job_path(3))["transcript_path"] is None
     assert len(popen_calls) == 1
@@ -428,7 +463,7 @@ def test_hidden_worker_command(
 def test_worker_drops_next_step_task_from_another_project(
     job: Path, respx_mock: respx.MockRouter
 ) -> None:
-    # The fake's next_step points at task 1; this project has no task 1.
+    # The fake's next_step points at task #11; this project has no task #11.
     r = mock_api(respx_mock)
     r["tasks_get"].respond(200, json=[t for t in TASKS if t["id"] != 1])
     assert checkout.run_worker(SESSION_ID) is True
@@ -436,3 +471,196 @@ def test_worker_drops_next_step_task_from_another_project(
     assert final["status"] == "ready"
     assert final["next_step"]["task_id"] is None
     assert final["next_step"]["title"].startswith("Re-read example 3.6")
+
+
+# --- sqr checkout --stdin: the full context -------------------------------------------------------
+
+GOOD = (
+    "## Context\nWe study.  Two spaces, trailing space \n\n\n   indentedé → ok\n\n"
+    "## User\nStarts from zero.\n\n## Done\nnone\n\n## In progress\nnone\n\n"
+    "## Next\n#12: Redo 3.14. Do not hand out exercises yet.\n\n## Files\nnone\n\n"
+    "## Open questions\nnone"  # no trailing newline on purpose
+)
+SESSION = "0b8f2c1e-aaaa-4bbb-8ccc-123456789abc"
+
+
+@pytest.fixture
+def sessions_route(respx_mock: respx.MockRouter, logged_in: None) -> respx.Route:
+    respx_mock.get(f"{API_URL}/meta").respond(200, json={"api": 2})  # checked fresh before saving
+    return respx_mock.post(f"{API_URL}/projects/maths/sessions").respond(
+        201, json={"id": 5, "short_id": "a1b2c3d"}
+    )
+
+
+def test_stdin_saves_byte_for_byte(
+    run: Callable[..., Any], linked: Callable[[str], None], sessions_route: respx.Route, home: Path
+) -> None:
+    linked("maths")
+    res = run("checkout", "my note", "--stdin", input=GOOD)
+    assert res.exit_code == 0, res.stderr
+    body = json.loads(sessions_route.calls[0].request.content)
+    assert body["context_md"] == GOOD
+    assert body["note"] == "my note" and body["kind"] == "checkout"
+    assert body["cwd"] == str(home.resolve()) and body["claude_session_id"] is None
+    assert "status" not in body  # the server makes it ready
+    assert "a1b2c3d" in res.stdout
+    assert "/checkin" in res.stdout and "sqr checkin a1b2c3d --open" in res.stdout
+    assert "Note: no" not in res.stdout
+
+
+def test_stdin_records_session_and_have(
+    run: Callable[..., Any],
+    linked: Callable[[str], None],
+    sessions_route: respx.Route,
+    home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sqr import claude_session
+
+    linked("maths")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", SESSION)
+    claude_session.record_start(
+        SESSION,
+        home.resolve(),
+        str(home / ".claude" / "x" / f"{SESSION}.jsonl"),
+        "maths",
+        reset=True,
+    )
+    # that transcript folder does not match the cwd: start_cwd stays unknown
+    assert claude_session.read(SESSION)["start_cwd"] is None
+    tp = paths.claude_dir() / "projects" / checkout.encode_cwd(home.resolve()) / f"{SESSION}.jsonl"
+    claude_session.record_start(SESSION, home.resolve(), str(tp), "maths", reset=False)
+    assert run("checkout", "--stdin", input=GOOD).exit_code == 0
+    body = json.loads(sessions_route.calls[0].request.content)
+    assert body["claude_session_id"] == SESSION
+    assert body["start_cwd"] == str(home.resolve())
+    assert claude_session.have(SESSION) == ["a1b2c3d"]
+
+
+def test_stdin_session_without_record_is_found_by_its_transcript(
+    run: Callable[..., Any],
+    linked: Callable[[str], None],
+    sessions_route: respx.Route,
+    home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sqr import claude_session
+
+    linked("maths")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", SESSION)
+    # the session was started in the project folder before this version existed
+    write_transcript(
+        paths.claude_dir() / "projects" / checkout.encode_cwd(home.resolve()) / f"{SESSION}.jsonl",
+        [_line("user", "hi")],
+    )
+    sub = home / "src"
+    sub.mkdir()
+    monkeypatch.chdir(sub)
+    assert run("checkout", "--stdin", input=GOOD).exit_code == 0
+    body = json.loads(sessions_route.calls[0].request.content)
+    assert body["start_cwd"] == str(home.resolve())
+    assert claude_session.read(SESSION)["start_cwd"] == str(home.resolve())
+
+
+def test_stdin_unknown_transcript_never_stores_a_guess(
+    run: Callable[..., Any],
+    linked: Callable[[str], None],
+    sessions_route: respx.Route,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    linked("maths")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", SESSION)
+    assert run("checkout", "--stdin", input=GOOD).exit_code == 0
+    assert json.loads(sessions_route.calls[0].request.content)["start_cwd"] is None
+
+
+@pytest.mark.parametrize(
+    ("text", "missing"),
+    [
+        (GOOD.replace("#12: Redo 3.14. Do not hand out exercises yet.", ""), ["## Next"]),
+        ("## Context\n   \n\n## Next\n#1: x\n", ["## Context"]),
+        ("just text without headings", ["## Context", "## Next"]),
+        (GOOD.replace("## Next", "## Next steps"), ["## Next"]),
+        # headings inside a code fence are not headings
+        ("## Context\nx\n\n```\n## Next\n#1: y\n```\n", ["## Next"]),
+    ],
+)
+def test_stdin_requires_context_and_next(
+    run: Callable[..., Any],
+    linked: Callable[[str], None],
+    sessions_route: respx.Route,
+    text: str,
+    missing: list[str],
+) -> None:
+    linked("maths")
+    res = run("checkout", "--stdin", input=text)
+    assert res.exit_code == 1
+    assert sessions_route.call_count == 0  # nothing saved
+    assert "Nothing saved" in res.stderr
+    first = res.stderr.splitlines()[0]  # the second line is a hint that names both
+    for heading in ("## Context", "## Next"):
+        assert (f"`{heading}`" in first) == (heading in missing)
+
+
+def test_stdin_empty_is_refused(
+    run: Callable[..., Any], linked: Callable[[str], None], sessions_route: respx.Route
+) -> None:
+    linked("maths")
+    res = run("checkout", "--stdin", input="  \n")
+    assert res.exit_code == 1 and sessions_route.call_count == 0
+
+
+def test_stdin_mentions_only_other_missing_sections(
+    run: Callable[..., Any], linked: Callable[[str], None], sessions_route: respx.Route
+) -> None:
+    linked("maths")
+    text = "## Context\nThe story.\n\n## Next\n#3: Go.\n"
+    res = run("checkout", "--stdin", input=text)
+    assert res.exit_code == 0, res.stderr
+    assert json.loads(sessions_route.calls[0].request.content)["context_md"] == text
+    assert "no ## User, ## Done, ## In progress, ## Files, ## Open questions" in res.stdout
+
+
+def test_background_checkout_adds_hash_to_have(
+    home: Path,
+    logged_in: None,
+    linked: Callable[[str], None],
+    run: Callable[..., Any],
+    respx_mock: respx.MockRouter,
+    monkeypatch: pytest.MonkeyPatch,
+    popen_calls: list[tuple[list[str], dict[str, Any]]],
+) -> None:
+    from sqr import claude_session
+
+    linked("maths")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", SESSION)
+    tp = write_transcript(
+        paths.claude_dir() / "projects" / checkout.encode_cwd(home.resolve()) / f"{SESSION}.jsonl",
+        [_line("user", "hi")],
+    )
+    respx_mock.get(f"{API_URL}/meta").respond(200, json={"api": 2})
+    respx_mock.post(f"{API_URL}/projects/maths/sessions").respond(
+        201, json={"id": 8, "short_id": "bbbbbbb"}
+    )
+    res = run("checkout", "note")
+    assert res.exit_code == 0, res.output
+    assert "bbbbbbb" in res.stdout
+    assert claude_session.have(SESSION) == ["bbbbbbb"]
+    job = paths.read_json(checkout.job_path(8))
+    assert job["claude_session_id"] == SESSION and job["transcript_path"] == str(tp)
+    assert len(popen_calls) == 1
+
+
+def test_checkout_prunes_old_session_files(
+    run: Callable[..., Any], linked: Callable[[str], None], sessions_route: respx.Route
+) -> None:
+    linked("maths")
+    folder = paths.claude_sessions_dir()
+    folder.mkdir(parents=True)
+    old, new = folder / "old.json", folder / "new.json"
+    for f in (old, new):
+        f.write_text("{}")
+    t = time.time() - 61 * 86400
+    os.utime(old, (t, t))
+    assert run("checkout", "--stdin", input=GOOD).exit_code == 0
+    assert not old.exists() and new.exists()

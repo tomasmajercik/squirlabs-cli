@@ -7,13 +7,15 @@
 Mock HTTP with the `respx_mock` fixture (from respx), against API_URL.
 """
 
+import time
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner, Result
 
-from sqr import config
+from sqr import config, paths
+from sqr.constants import API_LEVEL
 from sqr.main import app
 from sqr.state import state
 
@@ -27,17 +29,44 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))  # Path.home() on Windows
     monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
-    for var in ("SQR_ENV", "SQR_AS_ME", "EDITOR", "VISUAL"):
+    # We run inside Claude Code, which sets these in our shell; tests must not see them.
+    for var in (
+        "SQR_ENV",
+        "SQR_AS_ME",
+        "EDITOR",
+        "VISUAL",
+        "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_ENV_FILE",
+        "CLAUDECODE",
+        "SQR_CLAUDE_SESSION",
+        "SQR_HEADLESS",
+    ):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("COLUMNS", "100")
     monkeypatch.chdir(home)
     # Most tests were written against a local server: pin the active env to local. Tests of the
     # fresh-install default call `fresh_install` to remove this file.
     config.save_config({"active_env": "local"})
+    # The server check (api._check_server) is already done for the test server.
+    paths.write_json(paths.server_api_path(), {API_URL: {"level": API_LEVEL, "at": time.time()}})
     state.as_me = False
     state.env = None
     return home
+
+
+@pytest.fixture(autouse=True)
+def fake_sqr(home: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Hook commands name the absolute path of sqr; pin it to a real file in the temp dir so the
+    tests do not depend on the machine."""
+    from sqr import install
+
+    exe = home.parent / "bin" / "sqr"
+    exe.parent.mkdir(exist_ok=True)
+    exe.write_text("#!/bin/sh\n")
+    monkeypatch.setattr(install, "sqr_path", lambda: str(exe))
+    return exe
 
 
 @pytest.fixture
