@@ -26,3 +26,6 @@ step 4:
 4. Finally, end with the one next step and a short reason, and ask whether to start on it. It is
    the "Next now:" line at the end if there is one, else the Next of the newest saved context,
    else the check-in's Next.
+
+When I ask for a rule or workflow, add it yourself with `sqr library add rule|workflow --title "..."
+--stdin` and, for a workflow, draw its diagram at once without asking.

@@ -13,6 +13,8 @@ the rules in your brief:
   validation only when I must check.
 - New work that came up: `sqr task add "..." -c todo`.
 - Things only I can decide: `sqr ask <number> "question"`.
+- A rule or workflow I asked for: add it yourself with `sqr library add rule|workflow --title "..." --stdin`;
+  for a workflow draw its diagram at once, without asking (`sqr library diagram <n> --stdin`).
 
 **Step 2: write the full context.** Markdown with exactly these seven headings, in this order.
 The headings are in English; write the content in the language I use with you. About 40 lines.

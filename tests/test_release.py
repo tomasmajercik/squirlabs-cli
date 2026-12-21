@@ -14,7 +14,7 @@ import pytest
 import respx
 from typer.testing import Result
 
-from sqr import config
+from sqr import __version__, config
 from sqr.commands import setup
 from sqr.state import state
 
@@ -153,7 +153,8 @@ def test_console_url_fresh_is_prod() -> None:
 
 
 def test_version(run: Run) -> None:
-    expected = f"sqr {metadata.version('sqr')} (beta)"
+    expected = f"sqr {__version__} (beta)"
+    assert __version__ == metadata.version("sqr")
     for flag in ("--version", "-V"):
         r = run(flag)
         assert r.exit_code == 0

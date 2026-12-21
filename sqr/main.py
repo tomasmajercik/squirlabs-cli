@@ -1,6 +1,5 @@
 """Entry point: `sqr`. Global options, then the command modules register themselves."""
 
-from importlib import metadata
 from typing import Annotated
 
 import typer
@@ -27,10 +26,9 @@ from sqr.state import state
 
 
 def _version() -> str:
-    try:
-        return metadata.version("sqr")
-    except metadata.PackageNotFoundError:
-        return __version__
+    # The source, not the package metadata: an editable install (`uv tool install -e`) keeps the
+    # metadata of the day it was installed, so it would show an old version after a merge.
+    return __version__
 
 
 def _version_callback(value: bool) -> None:

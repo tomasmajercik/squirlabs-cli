@@ -1,0 +1,190 @@
+"""0.2.1: `sqr library add | edit | use | history | undo`, WSL detection."""
+
+import json
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+import respx
+from typer.testing import Result
+
+from sqr import activity
+from tests.conftest import AGENT_TOKEN, API_URL
+
+pytestmark = pytest.mark.usefixtures("logged_in")
+
+Run = Callable[..., Result]
+
+
+def item(number: int, kind: str = "rule", **kw: Any) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "id": 100 + number, "number": number, "kind": kind, "title": f"Item {number}",
+        "body_md": "Be brief.\n", "lines": 1, "chars": 9, "text_hash": "h1h1h1h1",
+        "agent_name": None, "needs_verify": False, "projects": [{"slug": "maths", "name": "Maths"}],
+    }  # fmt: skip
+    out.update(kw)
+    return out
+
+
+def test_add_rule_applies_to_the_linked_project(
+    respx_mock: respx.MockRouter, run: Run, linked: Callable[[str], None]
+) -> None:
+    linked("maths")
+    post = respx_mock.post(f"{API_URL}/library").respond(201, json=item(5))
+    r = run("library", "add", "rule", "--title", " Be brief ", "--stdin", input="Short answers.\n")
+    assert r.exit_code == 0, r.stderr
+    assert "Added rule 5. It applies to Maths." in r.stdout
+    assert "diagram" not in r.stdout
+    assert json.loads(post.calls.last.request.content) == {
+        "kind": "rule", "title": "Be brief", "body_md": "Short answers.", "project_slug": "maths",
+    }  # fmt: skip
+    assert post.calls.last.request.headers["Authorization"] == f"Bearer {AGENT_TOKEN}"
+
+
+def test_add_workflow_prints_the_diagram_line(respx_mock: respx.MockRouter, run: Run) -> None:
+    post = respx_mock.post(f"{API_URL}/library").respond(201, json=item(6, "workflow"))
+    r = run(
+        "library", "add", "workflow", "--title", "Flow", "--stdin", "-p", "maths",
+        "--all-in-space", input="Lead agent plus QA.\n",
+    )  # fmt: skip
+    assert r.exit_code == 0, r.stderr
+    assert "sqr library diagram 6 --stdin" in r.stdout
+    body = json.loads(post.calls.last.request.content)
+    assert body["project_slug"] == "maths" and body["also_space_projects"] is True
+
+
+def test_add_no_project_file_and_refusals(
+    respx_mock: respx.MockRouter, run: Run, home: Path
+) -> None:
+    post = respx_mock.post(f"{API_URL}/library").respond(201, json=item(7, projects=[]))
+    (home / "r.md").write_text("From file\n")
+    r = run("library", "add", "rule", "--title", "T", "--file", "r.md", "--no-project")
+    assert r.exit_code == 0, r.stderr
+    assert "applies to no project yet" in r.stdout
+    assert json.loads(post.calls.last.request.content) == {
+        "kind": "rule", "title": "T", "body_md": "From file",
+    }  # fmt: skip
+    n = post.call_count
+    assert "empty" in run("library", "add", "rule", "--title", "T", "--stdin", input=" \n").stderr
+    assert "Give the text" in run("library", "add", "rule", "--title", "T", "-p", "m").stderr
+    assert "Unknown kind" in run("library", "add", "idea", "--title", "T", "--stdin").stderr
+    no_link = run("library", "add", "rule", "--title", "T", "--stdin", input="x")
+    assert "No project linked" in no_link.stderr and no_link.exit_code == 1
+    assert post.call_count == n
+
+
+def test_edit_sends_base_hash_and_title(respx_mock: respx.MockRouter, run: Run) -> None:
+    respx_mock.get(f"{API_URL}/library").respond(200, json=[item(3, "workflow")])
+    patch = respx_mock.patch(f"{API_URL}/library/103").respond(200, json=item(3, "workflow"))
+    r = run("library", "edit", "3", "--stdin", "--title", "New", input="New text\n")
+    assert r.exit_code == 0, r.stderr
+    assert "Updated workflow 3. The owner sees it as changed by you." in r.stdout
+    assert "sqr library diagram 3 --stdin" in r.stdout
+    assert json.loads(patch.calls.last.request.content) == {
+        "body_md": "New text", "base_hash": "h1h1h1h1", "title": "New",
+    }  # fmt: skip
+
+
+def test_edit_title_only_conflict_and_refusals(respx_mock: respx.MockRouter, run: Run) -> None:
+    respx_mock.get(f"{API_URL}/library").respond(200, json=[item(3)])
+    patch = respx_mock.patch(f"{API_URL}/library/103").respond(200, json=item(3))
+    assert run("library", "edit", "3", "--title", "Only").exit_code == 0
+    assert json.loads(patch.calls.last.request.content) == {"title": "Only"}
+    assert "Give the text" in run("library", "edit", "3").stderr
+    assert "empty" in run("library", "edit", "3", "--stdin", input="\n").stderr
+    patch.respond(409, json={"detail": "The text changed meanwhile."})
+    r = run("library", "edit", "3", "--stdin", input="x")
+    assert r.exit_code == 1 and "changed meanwhile" in r.stderr
+
+
+def test_use_rule_and_workflow(
+    respx_mock: respx.MockRouter, run: Run, linked: Callable[[str], None]
+) -> None:
+    linked("maths")
+    respx_mock.get(f"{API_URL}/library").respond(200, json=[item(1), item(2, "workflow")])
+    rule = respx_mock.post(f"{API_URL}/projects/maths/library/rules").respond(200, json={})
+    wf = respx_mock.put(f"{API_URL}/projects/maths/library/workflow").respond(200, json={})
+    r = run("library", "use", "1")
+    assert r.exit_code == 0, r.stderr
+    assert "Rule 1 now applies to maths." in r.stdout
+    assert json.loads(rule.calls.last.request.content) == {"item_id": 101}
+    r = run("library", "use", "2", "--all-in-space")
+    assert "Workflow 2 now applies to maths." in r.stdout
+    assert json.loads(wf.calls.last.request.content) == {
+        "workflow_id": 102, "also_space_projects": True,
+    }  # fmt: skip
+
+
+def test_history_and_undo(respx_mock: respx.MockRouter, run: Run) -> None:
+    respx_mock.get(f"{API_URL}/library").respond(200, json=[item(1)])
+    ev = {
+        "id": 12, "created_at": "2026-12-21T10:00:00Z", "kind": "edit", "item_id": 101,
+        "item_number": 1, "item_title": "Item 1", "actor": "claude-a", "undone_at": None,
+    }  # fmt: skip
+    route = respx_mock.get(f"{API_URL}/library/events").respond(
+        200, json=[ev, {**ev, "id": 11, "kind": "create", "undone_at": "2026-12-21T11:00:00Z"}]
+    )
+    r = run("library", "history", "1")
+    assert r.exit_code == 0, r.stderr
+    assert "#12  2026-12-21 10:00  edit  1  Item 1  by claude-a" in r.stdout
+    assert "(undone)" in r.stdout and "sqr library undo <id>" in r.stdout
+    assert route.calls.last.request.url.params["item_id"] == "101"
+    undo = respx_mock.post(f"{API_URL}/library/events/12/undo").respond(200, json={})
+    assert "Change 12 undone." in run("library", "undo", "12").stdout
+    assert undo.called
+    undo.respond(403, json={"detail": "An agent may undo only its own changes."})
+    r = run("library", "undo", "12")
+    assert r.exit_code == 1 and "only its own" in r.stderr
+    route.respond(200, json=[])
+    assert "No changes recorded." in run("library", "history").stdout
+
+
+def test_show_marks_agent_changes(respx_mock: respx.MockRouter, run: Run) -> None:
+    respx_mock.get(f"{API_URL}/library").respond(
+        200, json=[item(1, agent_name="claude-a", needs_verify=True)]
+    )
+    assert "by claude-a, unverified" in run("library", "show", "1").stdout
+
+
+# --- WSL ---------------------------------------------------------------------------------------
+
+
+def test_os_name_wsl(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sys.platform", "linux")
+    monkeypatch.setattr("platform.release", lambda: "5.15.90.1-microsoft-standard-WSL2")
+    assert activity.os_name() == "wsl"
+    assert activity.client_header().endswith(" wsl")
+
+
+def test_os_name_linux_and_proc_version(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr("sys.platform", "linux")
+    monkeypatch.setattr("platform.release", lambda: "6.1.0-generic")
+    real_open = open
+    proc = tmp_path / "version"
+    proc.write_text("Linux version 6.1 (gcc) #1 SMP Ubuntu")
+
+    def fake_open(path: Any, *a: Any, **k: Any) -> Any:
+        return real_open(proc if path == "/proc/version" else path, *a, **k)
+
+    monkeypatch.setattr("builtins.open", fake_open)
+    assert activity.os_name() == "linux"
+    proc.write_text("Linux version 5.15 microsoft-standard-WSL2")
+    assert activity.os_name() == "wsl"
+
+
+def test_os_name_never_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sys.platform", "linux")
+
+    def boom() -> str:
+        raise RuntimeError("no")
+
+    monkeypatch.setattr("platform.release", boom)
+    assert activity.os_name() == "linux"
+
+
+def test_other_platforms_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sys.platform", "darwin")
+    assert activity.os_name() == "darwin"
+    monkeypatch.setattr("sys.platform", "win32")
+    assert activity.os_name() == "windows"

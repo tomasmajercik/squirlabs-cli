@@ -277,19 +277,15 @@ def test_library_list_shows_what_applies_here(
     respx_mock.get(f"{API_URL}/projects/maths/library").respond(
         200,
         json={
-            "space": {"id": 1, "name": "School"},
-            "rules": [
-                {"item": item(1), "source": "space", "on": True},
-                {"item": item(2), "source": "space", "on": False},
-                {"item": item(3), "source": "project", "on": True},
-            ],
-            "workflow": {"item": item(4, "workflow"), "source": "space", "space_item": None},
+            "rules": [item(1), item(3, agent_name="claude-a", needs_verify=True)],
+            "workflow": item(4, "workflow"),
             "lines": 4, "chars": 40, "size": "ok",
         },
     )  # fmt: skip
     r = run("library", "list")
     assert r.exit_code == 0, r.stderr
-    assert "rule 1  Item 1" in r.stdout and "turned off in this project" in r.stdout
+    assert "rule 1  Item 1" in r.stdout
+    assert "rule 3  Item 3  by claude-a, unverified" in r.stdout
     assert "workflow 4  Item 4" in r.stdout and "4 lines, 40 characters" in r.stdout
 
 
@@ -351,35 +347,28 @@ def edit_proposal(pid: int = 7, body: str = "Be brief.\nAlways test.", **kw: Any
     return out
 
 
-def test_propose_edit_text_from_stdin(
-    respx_mock: respx.MockRouter, run: Run, linked: Callable[[str], None]
+def test_propose_edit_text_is_an_alias_of_library_edit(
+    respx_mock: respx.MockRouter, run: Run
 ) -> None:
-    linked("maths")
     respx_mock.get(f"{API_URL}/library").respond(200, json=[item(1)])
-    post = respx_mock.post(f"{API_URL}/projects/maths/proposals").respond(201, json=edit_proposal())
-    r = run("propose", "edit-text", "1", "--title", "New", "--why", "because", input="New text\n")
+    patch = respx_mock.patch(f"{API_URL}/library/101").respond(200, json=item(1))
+    r = run("propose", "edit-text", "1", "--title", "New", "--why", "ignored", input="New text\n")
     assert r.exit_code == 0, r.stderr
-    assert json.loads(post.calls.last.request.content) == {
-        "kind": "edit_library_item",
-        "payload": {"item_id": 101, "body_md": "New text", "title": "New"},
-        "why": "because",
-        "session_id": None,
-    }
+    assert "now edits directly" in r.stdout and "Updated rule 1" in r.stdout
+    assert json.loads(patch.calls.last.request.content) == {"body_md": "New text", "title": "New"}
 
 
-def test_propose_edit_text_needs_text_why_and_a_real_number(
-    respx_mock: respx.MockRouter, run: Run, linked: Callable[[str], None], home: Path
+def test_propose_edit_text_needs_text_and_a_real_number(
+    respx_mock: respx.MockRouter, run: Run, home: Path
 ) -> None:
-    linked("maths")
     respx_mock.get(f"{API_URL}/library").respond(200, json=[item(1)])
-    assert "empty" in run("propose", "edit-text", "1", "--why", "w", input="\n").stderr
-    assert "--why is required" in run("propose", "edit-text", "1", "--why", " ", input="x").stderr
-    r = run("propose", "edit-text", "9", "--why", "w", input="x")
+    assert "empty" in run("propose", "edit-text", "1", input="\n").stderr
+    r = run("propose", "edit-text", "9", input="x")
     assert r.exit_code == 1 and "No rule or workflow number 9" in r.stderr
     (home / "t.md").write_text("From file\n")
-    post = respx_mock.post(f"{API_URL}/projects/maths/proposals").respond(201, json=edit_proposal())
-    assert run("propose", "edit-text", "1", "--why", "w", "--file", "t.md").exit_code == 0
-    assert json.loads(post.calls.last.request.content)["payload"]["body_md"] == "From file"
+    patch = respx_mock.patch(f"{API_URL}/library/101").respond(200, json=item(1))
+    assert run("propose", "edit-text", "1", "--file", "t.md").exit_code == 0
+    assert json.loads(patch.calls.last.request.content)["body_md"] == "From file"
 
 
 def test_review_shows_the_diff(
@@ -431,13 +420,10 @@ def test_checkout_prompt_and_command_have_the_same_seven_headings() -> None:
     )
 
 
-def test_prompt_rules_block_has_the_edit_text_line() -> None:
+def test_prompt_rules_block_has_the_library_add_line() -> None:
     from sqr import checkout
 
-    line = (
-        '- To change a rule or workflow: `sqr propose edit-text <n> --why "..."` '
-        "with the new text on stdin. Never edit them otherwise."
-    )
     text = checkout.load_template()
-    assert line in text
-    assert text.index("Goal or sub-goal changes") < text.index(line)
+    assert "sqr library add rule --title" in text and "sqr library edit <n> --stdin" in text
+    assert "propose edit-text" not in text
+    assert text.index("Goal or sub-goal changes") < text.index("sqr library add")

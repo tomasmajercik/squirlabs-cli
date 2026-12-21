@@ -192,8 +192,12 @@ def login(
     """Pair this machine with your account (browser), or with a local server (owner token)."""
     env = config.active_env_name(state.env)
     if url:
+        fresh = not config.config_path().exists()
         cfg = config.load_config()
         cfg["profiles"].setdefault(env, {})["api_url"] = url.rstrip("/")
+        if fresh:
+            # Writing the first config.toml must not switch the active env (prod -> local).
+            cfg["active_env"] = env
         config.save_config(cfg)
     try:
         profile = config.get_profile(env)

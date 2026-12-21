@@ -12,6 +12,7 @@ Keep imports light: this module is used by the hooks.
 
 import json
 import os
+import platform
 import sys
 import time
 from datetime import UTC, datetime
@@ -32,12 +33,23 @@ def enabled() -> bool:
     return os.environ.get("SQR_HEADLESS") != "1"
 
 
+def _is_wsl() -> bool:
+    """Linux inside Windows (WSL): the kernel release or /proc/version says "microsoft"."""
+    try:
+        if "microsoft" in platform.release().lower():
+            return True
+        with open("/proc/version", encoding="utf-8", errors="ignore") as f:
+            return "microsoft" in f.read(4096).lower()
+    except Exception:
+        return False
+
+
 def os_name() -> str:
     p = sys.platform
     if p.startswith("darwin"):
         return "darwin"
     if p.startswith("linux"):
-        return "linux"
+        return "wsl" if _is_wsl() else "linux"
     if p.startswith(("win", "cygwin", "msys")):
         return "windows"
     return "other"

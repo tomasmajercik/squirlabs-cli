@@ -329,3 +329,17 @@ def test_env_add_prod_and_pill(run: Run) -> None:
     state.env = "qa"
     pill = env_pill()
     assert pill is not None and pill.plain == " QA "
+
+
+def test_login_with_url_on_fresh_install_keeps_prod_active(
+    respx_mock: respx.MockRouter, run: Run
+) -> None:
+    config.config_path().unlink()  # fresh install: no config.toml, the active env is prod
+    meta(respx_mock, "local")
+    respx_mock.post(f"{API_URL}/agents").mock(
+        return_value=httpx.Response(201, json={"id": 1, "name": "a", "token": "agent-x"})
+    )
+    r = run("login", "--url", API_URL, "--agent", "a", "--owner-token", "own-1")
+    assert r.exit_code == 0, r.stderr
+    assert config.active_env_name() == "prod"
+    assert config.get_profile().agent_token == "agent-x"

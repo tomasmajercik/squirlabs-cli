@@ -77,17 +77,24 @@ The old `/handoff` and `/handoff-pull` commands are gone. `sqr install` (and `sq
 them when they are the files sqr wrote; a copy you edited is kept as `handoff.md.sqr-old`.
 `sqr handoff push --stdin | pull [id] | log` still work (`log` is `sqr checkin --list`) as hidden aliases.
 
-Rules and workflows live in the Console (Workflows & Rules) and are part of the brief every session
-starts with. The agent can read them and propose changes, but only you change them:
+Rules and workflows are per project and are part of the brief every session starts with. Claude
+adds and changes them itself when you ask; you see "by <agent>" in the Console, can verify, edit or
+undo each change:
 
 - `sqr library list` shows what applies to this project (`--all` lists your whole library);
-  `sqr library show <n>` prints one (a workflow with its diagram).
+  `sqr library show <n>` prints one (a workflow with its diagram). Items an agent changed show
+  `by <agent>, unverified` until you verify them in the Console.
+- `sqr library add rule|workflow --title "..." (--stdin | --file PATH) [--project <slug>]
+  [--all-in-space] [--no-project]` creates one and applies it to this project (the linked folder by
+  default). A workflow prints the line to draw its diagram.
+- `sqr library edit <n> (--stdin | --file PATH) [--title "..."]` changes the text and/or title.
+  `sqr propose edit-text <n>` is an alias that edits directly (`--why` is ignored).
+- `sqr library use <n> [--project <slug>] [--all-in-space]` applies an existing one to a project.
 - `sqr library diagram <n> [--text HASH]` saves the Mermaid diagram of a workflow from stdin. The
-  brief tells Claude to do it when a workflow has no diagram, or an old one. The server's reason is
-  printed when it refuses a diagram, so Claude can fix it.
-- `sqr propose edit-text <n> --why "..."` proposes new text for a rule or workflow (on stdin, or
-  `--file`). `sqr review`, the check-in screen and `/checkin` show it as a diff; you accept or
-  reject it. `sqr space rules <name>` still edits a space's own rule.
+  brief tells Claude to draw it at once, and again when it is missing or old. The server's reason
+  is printed when it refuses a diagram, so Claude can fix it.
+- `sqr library history [<n>]` lists the changes with ids; `sqr library undo <id>` undoes your own.
+  `sqr space rules <name>` still edits a space's own rule (it applies to the space's projects).
 
 An archived project: `sqr checkin` says so first (and where to restore it), then shows the usual
 output. Saving contexts and task commands keep working, nothing is lost.
@@ -119,7 +126,7 @@ This runs `uv tool upgrade sqr`, then refreshes the Claude Code hooks and slash 
 | `ask`, `answer` | `ask <n> "question" [--option A --option B [--option C]] [--recommend N]` parks a task in decision (2 or 3 options, one can be recommended). `answer <n> ["text"] [--option N]` answers it: an option, text, or both (your action: `--as-me`). `task show`, `board` and `checkin` list the options, mark the recommended one and give the answer command for each |
 | `remind` | Reminders in this project: `remind "text" --at "2027-01-31 14:30"` (or `--at 2027-01-31`, 09:00; or `--at 14:30`, today, else tomorrow) or `--in 30m\|2h\|3d`; `remind list [--all]` (also plain `remind`), `remind done <n>`, `remind rm <n>` (`r3` works too). Times are your machine's local time |
 | `propose`, `review` | Propose changes (`rewrite-goal`, `add-subgoal`, `activate-subgoal`, `complete-subgoal`, `set-deadline`, `edit-text`, `setup`); accept or reject them. `propose setup [--goal "..."] [--subgoal "..."] [--task "..."]...` records a first setup (top goal, one sub-goal, up to 15 tasks) that one accept adds in full; `review` and `checkin` show it as a list |
-| `library` | Rules and workflows: `list [--all]`, `show <n>`, `diagram <n>` |
+| `library` | Rules and workflows: `list [--all]`, `show <n>`, `add`, `edit <n>`, `use <n>`, `diagram <n>`, `history`, `undo <id>` |
 | `space` | Spaces: areas of life with working-style rules |
 | `undo` | Undo one task event |
 | `feedback` | `feedback "text" [--type bug\|idea\|other] [--contact]` sends a note to the sqr owner (text `-` or none reads stdin). Meant for the agent to send for you |

@@ -13,7 +13,7 @@ Keep the board live: the user watches it while you work.
 - Tasks only the user can do are never started by you: create them with `--for human`.
 - `--sub <number or title>` puts a task under another sub-goal.
 - Goal or sub-goal changes: `sqr propose ...` with a reason. Never edit them otherwise.
-- To change a rule or workflow: `sqr propose edit-text <n> --why "..."` with the new text on stdin. Never edit them otherwise.
+- When I ask for a rule or workflow, add it yourself: `sqr library add rule --title "..." --stdin` (or `workflow`; it applies to this project). Change one with `sqr library edit <n> --stdin`. For a workflow also draw its diagram at once, without asking: `sqr library diagram <n> --stdin`.
 - Every task you add must serve the active sub-goal, or say why not in its notes.
 
 ## The user's note

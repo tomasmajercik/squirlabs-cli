@@ -33,8 +33,8 @@ def rules(name: Annotated[str, typer.Argument(help="Name of the space.")]) -> No
     client.patch(f"/spaces/{space['id']}", {"rules_md": new})
     ok(f"Rules for '{space['name']}' saved.")
     console.print(
-        "[dim]More rules and workflows, and which ones apply, are in the Console "
-        "(Workflows & Rules).[/dim]"
+        "[dim]It applies to every project of this space. Each project's rules and "
+        "workflow are on its R&W page in the Console.[/dim]"
     )
 
 

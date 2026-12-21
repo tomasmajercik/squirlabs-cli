@@ -201,7 +201,9 @@ def set_deadline(
 @propose_app.command("edit-text")
 def edit_text(
     number: Annotated[int, typer.Argument(metavar="N", help="Number of the rule or workflow.")],
-    why: WhyOpt,
+    why: Annotated[
+        str | None, typer.Option("--why", help="Ignored (kept for old prompts).")
+    ] = None,
     title: Annotated[str | None, typer.Option("--title", help="A new title (optional).")] = None,
     file: Annotated[
         Path | None, typer.Option("--file", help="Read the new text from this file, not stdin.")
@@ -209,27 +211,14 @@ def edit_text(
     project: ProjectOpt = None,
     session: SessionOpt = None,
 ) -> None:
-    """Propose new text for a rule or workflow (the whole new text, on stdin or in --file)."""
-    from sqr.commands.library import find_item
+    """Alias of `sqr library edit`: edits a rule or workflow directly (the text on stdin)."""
+    from sqr.commands.library import read_text, update_item
 
-    if file is not None:
-        try:
-            new = file.read_text(encoding="utf-8")
-        except OSError as e:
-            fail(f"Can't read {file}: {e.strerror}.")
-    elif sys.stdin.isatty():
-        fail("Give the new text on stdin or with --file.")
-    else:
-        new = sys.stdin.read()
+    new = read_text(file)
     if not new.strip():
-        fail("The new text is empty. Nothing proposed.")
-    if not why.strip():
-        fail("--why is required.", "Say in one sentence why you propose this.")
-    item = find_item(api.client(), number)
-    payload: dict[str, Any] = {"item_id": item["id"], "body_md": new.rstrip("\n")}
-    if title is not None:
-        payload["title"] = title.strip()
-    _post(project, "edit_library_item", payload, why, session)
+        fail("The new text is empty. Nothing saved.")
+    console.print("`propose edit-text` now edits directly, like `sqr library edit`.", markup=False)
+    update_item(number, new.rstrip("\n"), title)
 
 
 @review_app.callback()
