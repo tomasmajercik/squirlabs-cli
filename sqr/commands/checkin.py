@@ -39,11 +39,11 @@ def launch_claude(folder: Path, prompt: str | None = None) -> None:
 
 def getchar() -> str:
     """Read one key from the terminal without waiting for Enter (POSIX; falls back to a line)."""
-    try:
-        import termios
-        import tty
-    except ImportError:  # Windows
+    if sys.platform == "win32":
         return sys.stdin.readline()[:1]
+    import termios
+    import tty
+
     fd = sys.stdin.fileno()
     old = termios.tcgetattr(fd)
     try:

@@ -119,7 +119,7 @@ def test_invalid_json_aborts(run: Run) -> None:
     settings_file().parent.mkdir(parents=True)
     settings_file().write_text("{ nope")
     r = run("install")
-    assert r.exit_code == 1 and "not valid JSON" in r.stderr
+    assert r.exit_code == 1 and "not valid JSON" in " ".join(r.stderr.split())
     assert settings_file().read_text() == "{ nope"
     assert not backups()
     assert not (paths.claude_dir() / "commands").exists()
