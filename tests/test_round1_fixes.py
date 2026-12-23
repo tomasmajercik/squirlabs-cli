@@ -11,7 +11,7 @@ import respx
 from typer.testing import Result
 
 from sqr import config
-from tests.conftest import API_URL
+from tests.conftest import API_URL, make_fake_editor
 
 Run = Callable[..., Result]
 NOW = "2026-12-08T10:00:00Z"
@@ -70,10 +70,7 @@ def _goal_mocks(respx_mock: respx.MockRouter, goal: str) -> respx.Route:
 
 
 def _editor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, content: str) -> None:
-    script = tmp_path / "ed.sh"
-    script.write_text(f"#!/bin/sh\nprintf '%s' '{content}' > \"$1\"\n")
-    script.chmod(0o755)
-    monkeypatch.setenv("EDITOR", str(script))
+    monkeypatch.setenv("EDITOR", make_fake_editor(tmp_path, content))
 
 
 @pytest.mark.usefixtures("logged_in")

@@ -104,8 +104,8 @@ def test_worker_is_detached_with_creationflags_on_windows(
 
 
 def test_streams_become_utf8(monkeypatch: pytest.MonkeyPatch) -> None:
-    out = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
-    err = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    out = io.TextIOWrapper(io.BytesIO(), encoding="cp1252", newline="\n")
+    err = io.TextIOWrapper(io.BytesIO(), encoding="cp1252", newline="\n")
     inp = io.TextIOWrapper(io.BytesIO("ž — ok".encode()), encoding="cp1252")
     monkeypatch.setattr(sys, "stdout", out)
     monkeypatch.setattr(sys, "stderr", err)

@@ -1,8 +1,6 @@
 """login, env, init."""
 
 import json
-import os
-import stat
 import tomllib
 from collections.abc import Callable
 from pathlib import Path
@@ -14,7 +12,7 @@ from typer.testing import Result
 
 from sqr import config
 from sqr.commands import setup as setup_cmd
-from tests.conftest import AGENT_TOKEN, API_URL, OWNER_TOKEN
+from tests.conftest import AGENT_TOKEN, API_URL, OWNER_TOKEN, file_mode
 
 Run = Callable[..., Result]
 
@@ -38,7 +36,7 @@ def test_login_stores_credentials_privately(
     assert route.calls.last.request.headers["Authorization"] == "Bearer own-1"
     assert json.loads(route.calls.last.request.content) == {"name": "work laptop"}
 
-    assert stat.S_IMODE(os.stat(config.credentials_path()).st_mode) == 0o600
+    assert file_mode(config.credentials_path()) == 0o600
     prof = config.get_profile("local")
     assert (prof.agent_name, prof.agent_token, prof.owner_token) == (
         "work laptop",

@@ -7,6 +7,7 @@
 Mock HTTP with the `respx_mock` fixture (from respx), against API_URL.
 """
 
+import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -99,3 +100,27 @@ def run() -> Callable[..., Result]:
         return runner.invoke(app, list(args), input=input)
 
     return _run
+
+
+def make_fake_editor(folder: Path, text: str) -> str:
+    """An $EDITOR that writes `text` into the file it is given. A shebang script on POSIX; on
+    Windows a .cmd wrapper around a Python script (Windows cannot spawn a shebang script)."""
+    body = f"import sys\nopen(sys.argv[1], 'w', encoding='utf-8').write({text!r})\n"
+    script = folder / "fake_editor.py"
+    script.write_text(body, encoding="utf-8")
+    if sys.platform != "win32":
+        exe = folder / "fake_editor"
+        exe.write_text(f"#!{sys.executable}\n{body}", encoding="utf-8")
+        exe.chmod(0o755)
+        return str(exe)
+    wrapper = folder / "fake_editor.cmd"
+    wrapper.write_text(f'@echo off\r\n"{sys.executable}" "{script}" %*\r\n', encoding="utf-8")
+    return str(wrapper)
+
+
+def file_mode(path: Path) -> int:
+    """POSIX permission bits of a file. Windows has no such modes (always 0o666): report 0o600,
+    the private mode the code asks for, so mode assertions only bite on POSIX."""
+    if sys.platform == "win32":
+        return 0o600
+    return path.stat().st_mode & 0o777

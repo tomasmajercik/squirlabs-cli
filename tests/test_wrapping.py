@@ -52,4 +52,4 @@ def test_install_paths_stay_whole(run: Callable[..., Any], home: Path) -> None:
     r = run("install")
     cmd = str(paths.claude_dir() / "commands" / "checkin.md").replace(str(home), "~", 1)
     assert cmd in r.stdout
-    assert "~/.claude/settings.json" in r.stdout
+    assert str(Path("~") / ".claude" / "settings.json") in r.stdout

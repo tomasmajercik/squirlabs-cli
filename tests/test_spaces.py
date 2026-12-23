@@ -1,7 +1,6 @@
 """space add / rules / list."""
 
 import json
-import stat
 from collections.abc import Callable
 from pathlib import Path
 
@@ -10,7 +9,7 @@ import pytest
 import respx
 from typer.testing import Result
 
-from tests.conftest import AGENT_TOKEN, API_URL, OWNER_TOKEN
+from tests.conftest import AGENT_TOKEN, API_URL, OWNER_TOKEN, make_fake_editor
 
 Run = Callable[..., Result]
 SPACES = [
@@ -20,10 +19,7 @@ SPACES = [
 
 
 def make_editor(tmp_path: Path, text: str) -> str:
-    script = tmp_path / "editor.sh"
-    script.write_text(f"#!/bin/sh\nprintf '%s' '{text}' > \"$1\"\n")
-    script.chmod(script.stat().st_mode | stat.S_IXUSR)
-    return str(script)
+    return make_fake_editor(tmp_path, text)
 
 
 @pytest.mark.usefixtures("logged_in")
