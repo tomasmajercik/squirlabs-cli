@@ -11,10 +11,10 @@ Keep the board live: the user watches it while you work.
 - Blocked: `sqr task mv <n> issue` and `sqr task edit <n> --blocker "..."`.
 - Never wait for the user. If only they can decide, run `sqr ask <n> "question"` and continue with another task.
 - Tasks only the user can do are never started by you: create them with `--for human`.
-- `--sub <number or title>` puts a task under another sub-goal.
-- Goal or sub-goal changes: `sqr propose ...` with a reason. Never edit them otherwise.
+- `--goal <number or title>` puts a task under another goal.
+- Goal or goal changes: `sqr propose ...` with a reason. Never edit them otherwise.
 - When I ask for a rule or workflow, add it yourself: `sqr library add rule --title "..." --stdin` (or `workflow`; it applies to this project). Change one with `sqr library edit <n> --stdin`. For a workflow also draw its diagram at once, without asking: `sqr library diagram <n> --stdin`.
-- Every task you add must serve the active sub-goal, or say why not in its notes.
+- Every task you add must serve the active goal, or say why not in its notes.
 
 ## The user's note
 {{NOTE}}
@@ -22,10 +22,10 @@ Keep the board live: the user watches it while you work.
 ## Project brief
 {{BRIEF}}
 
-## Board: tasks (number | column | sub-goal number | for | title)
+## Board: tasks (number | column | goal number | for | title)
 {{TASKS}}
 
-## Sub-goals (number | status | due | title)
+## Goals (number | status | due | title)
 {{SUBGOALS}}
 
 ## Session transcript (user and assistant text only, tool output removed; may be cut at the start)
@@ -36,7 +36,7 @@ Keep the board live: the user watches it while you work.
 ## What to return
 
 Reply with ONLY one JSON object. No prose before or after it, no Markdown around it, no code fences.
-Tasks and sub-goals are always given by their NUMBER (the first column above), never by another id.
+Tasks and goals are always given by their NUMBER (the first column above), never by another id.
 Shape:
 
 {
@@ -79,7 +79,7 @@ Rules:
   empty list when nothing changed. Use existing task numbers from the board above; never invent
   numbers. Valid columns: ideas, todo, decision, in_progress, issue, validation, done.
   A finished task goes to "done". Use "validation" only when the user must check the work.
-  Use "add" for new work that came up. Each added task must serve the active sub-goal (set
+  Use "add" for new work that came up. Each added task must serve the active goal (set
   "subgoal" to its number), or say why not in its notes.
 - "questions": only for things that only the user can decide. Each refers to an existing task
   number. Use an empty list if there are none.

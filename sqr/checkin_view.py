@@ -55,9 +55,9 @@ def _session_line(s: dict[str, Any]) -> str:
 
 
 def sub_label(sub: dict[str, Any]) -> str:
-    """`sub-goal 3: Title (due 2027-01-10, overdue)`."""
+    """`goal 3: Title (due 2027-01-10, overdue)`."""
     num = sub.get("number") or sub.get("id")
-    text = f"sub-goal {num}: {sub.get('title', '?')}"
+    text = f"goal {num}: {sub.get('title', '?')}"
     due = sub.get("due_on")
     if due:
         text += f" (due {due}, overdue)" if _fmt.is_overdue(sub) else f" (due {due})"
@@ -65,7 +65,7 @@ def sub_label(sub: dict[str, Any]) -> str:
 
 
 def sub_ref(number: Any, title: Any = None) -> str:
-    text = f"sub-goal {number if number is not None else '?'}"
+    text = f"goal {number if number is not None else '?'}"
     return f"{text} ({title})" if title else text
 
 
@@ -97,7 +97,7 @@ def proposal_summary(p: dict[str, Any]) -> str:
     if kind == "setup":
         return "set up this project"
     if kind == "add_subgoal":
-        text = f'add sub-goal "{pl.get("title", "?")}"'
+        text = f'add goal "{pl.get("title", "?")}"'
         if pl.get("done_when_md"):
             text += f" (done when: {_fmt.first_line(pl['done_when_md'])})"
         if pl.get("due_on"):
@@ -113,14 +113,14 @@ def proposal_summary(p: dict[str, Any]) -> str:
 
 
 def setup_lines(p: dict[str, Any]) -> list[str]:
-    """What a setup proposal adds: top goal, sub-goal, tasks."""
+    """What a setup proposal adds: top goal, goal, tasks."""
     pl = p.get("payload_json") or {}
     out: list[str] = []
     if pl.get("top_goal_md"):
         out.append("Top goal: " + str(pl["top_goal_md"]).strip())
     sub = pl.get("subgoal") or {}
     if sub.get("title"):
-        out.append(f"Sub-goal: {sub['title']}")
+        out.append(f"Goal: {sub['title']}")
     tasks = pl.get("tasks") or []
     if tasks:
         out.append(f"Tasks ({len(tasks)}):")
@@ -213,17 +213,17 @@ def _heading_now(data: dict[str, Any]) -> str:
     heading = data["heading"]
     sub = heading.get("active_subgoal")
     if not sub:
-        return "no active sub-goal"
+        return "no active goal"
     done, total = heading["tasks_done"], heading["tasks_total"]
     return f"{sub_label(sub)}   {progress_bar(done, total)}  {done}/{total}"
 
 
 def closed_lines(data: dict[str, Any]) -> list[tuple[str, str]]:
-    """(what happened, the command that undoes it) per sub-goal that closed by itself."""
+    """(what happened, the command that undoes it) per goal that closed by itself."""
     return [
         (
             f"{sub_label(c)} closed itself: all its tasks are done.",
-            f"Undo: `sqr --as-me sub reopen {c.get('number') or c.get('id')}`",
+            f"Undo: `sqr --as-me goal reopen {c.get('number') or c.get('id')}`",
         )
         for c in data.get("closed_subgoals") or []
     ]
@@ -478,7 +478,7 @@ def render_md(
         done, total = heading["tasks_done"], heading["tasks_total"]
         lines.append(f"- Now: {sub_label(sub)}, {done}/{total} tasks done")
     else:
-        lines.append("- Now: no active sub-goal")
+        lines.append("- Now: no active goal")
     lines += [f"- {what} {undo}" for what, undo in closed_lines(data)]
     lines += ["", "## Agent did (since your last visit)"]
     events = visible_events(data)

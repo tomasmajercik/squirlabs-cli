@@ -1,4 +1,4 @@
-"""Task and sub-goal numbers: what people type and see. The global `id` stays internal."""
+"""Task and goal numbers: what people type and see. The global `id` stays internal."""
 
 from typing import Any
 
@@ -36,7 +36,7 @@ def task(client: Api, slug: str, raw: str) -> dict[str, Any]:
 
 
 def subgoal(client: Api, slug: str, raw: str) -> dict[str, Any]:
-    """A sub-goal by number (`3`, `#3`) or by title (exact, else unique substring)."""
+    """A goal by number (`3`, `#3`) or by title (exact, else unique substring)."""
     subs: list[dict[str, Any]] = client.get(f"/projects/{slug}/subgoals")
     _need_numbers(subs)
     text = raw.strip()
@@ -45,9 +45,9 @@ def subgoal(client: Api, slug: str, raw: str) -> dict[str, Any]:
         for s in subs:
             if s.get("number") == int(digits):
                 return s
-        fail(f"No sub-goal {int(digits)} in {slug}.")
+        fail(f"No goal {int(digits)} in {slug}.")
     if not text:
-        fail("Name a sub-goal by number or title.")
+        fail("Name a goal by number or title.")
     low = text.lower()
     exact = [s for s in subs if s["title"].strip().lower() == low]
     if len(exact) > 1:
@@ -60,6 +60,6 @@ def subgoal(client: Api, slug: str, raw: str) -> dict[str, Any]:
     if len(found) == 1:
         return found[0]
     if not found:
-        fail(f"No sub-goal matches '{raw}' in {slug}.", "See `sqr sub list`.")
-    listing = "; ".join(f"sub-goal {s['number']}: {s['title']}" for s in found)
-    fail(f"'{raw}' matches more than one sub-goal: {listing}.", "Use the number.")
+        fail(f"No goal matches '{raw}' in {slug}.", "See `sqr goal list`.")
+    listing = "; ".join(f"goal {s['number']}: {s['title']}" for s in found)
+    fail(f"'{raw}' matches more than one goal: {listing}.", "Use the number.")

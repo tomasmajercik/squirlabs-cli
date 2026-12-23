@@ -63,7 +63,7 @@ def test_board(respx_mock: respx.MockRouter, run: Run, linked: Callable[[str], N
     assert r.exit_code == 0, r.stderr
     out = r.stdout
     assert "maths · board" in out and "LOCAL" in out
-    assert "sub-goal 3: Past exams" in out and "overdue" in out
+    assert "goal 3: Past exams" in out and "overdue" in out
     assert "#6 Call tutor  for you" in out and "#7 Run script  for agent" in out
     assert "#1 Read notes" in out and "#101" not in out
     assert "Past exams" in out and "1/4" in out

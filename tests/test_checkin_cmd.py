@@ -377,12 +377,12 @@ def test_md_output_numbers_and_seen(respx_mock: respx.MockRouter, run: Run) -> N
     out = r.stdout
     assert "## Last time" in out and '"3.14 still wrong"' in out
     assert "Pass the final" in out and "3/7" in out
-    assert "sub-goal 2: Linear algebra past exams" in out
+    assert "goal 2: Linear algebra past exams" in out
     assert "event 31: laptop: #5 moved" in out
     assert "question for #7" in out and "Which method?" in out
     assert 'sqr --as-me answer 7 "<answer>"' in out
     assert "proposal 4 (rewrite_goal)" in out and "sqr --as-me review accept 4" in out
-    assert "complete sub-goal 2 (Linear algebra past exams)" in out
+    assert "complete goal 2 (Linear algebra past exams)" in out
     assert out.index("proposal 3") < out.index("proposal 4")  # rewrite_goal last
     assert "## Next" in out and "Re-read example 3.6 (#9)" in out
     assert "alternative: #10" in out and "#21" not in out and "#20" not in out
@@ -427,10 +427,10 @@ def test_closed_subgoal_and_overdue_are_shown(respx_mock: respx.MockRouter, run:
     mock_complete(respx_mock)
     out = md(run, "maths").stdout
     assert "(due 2020-01-01, overdue)" in out
-    assert "sub-goal 4: Old exams closed itself" in out
-    assert "`sqr --as-me sub reopen 4`" in out
+    assert "goal 4: Old exams closed itself" in out
+    assert "`sqr --as-me goal reopen 4`" in out
     screen = run("checkin", "maths", input="\n\n\nq\n").stdout
-    assert "overdue" in screen and "sqr --as-me sub reopen 4" in screen
+    assert "overdue" in screen and "sqr --as-me goal reopen 4" in screen
     assert "HAND-OFF" not in screen
 
 
@@ -820,7 +820,7 @@ def test_md_shows_options_and_setup(respx_mock: respx.MockRouter, run: Run) -> N
     out = run("checkin", "maths", "--md").stdout
     assert "1) Postgres (recommended)" in out and "sqr --as-me answer 7 --option 1" in out
     assert "2) SQLite" in out and "sqr --as-me answer 7 --option 2" in out
-    assert "Top goal: Pass the final" in out and "Sub-goal: Past papers" in out
+    assert "Top goal: Pass the final" in out and "Goal: Past papers" in out
     assert "- Solve 2019" in out and "sqr --as-me review accept 9" in out
 
 

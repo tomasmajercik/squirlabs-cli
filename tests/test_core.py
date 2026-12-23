@@ -61,7 +61,14 @@ def test_owner_token_with_env_var(
 @pytest.mark.usefixtures("logged_in")
 @pytest.mark.parametrize(
     ("code", "text"),
-    [(403, "Not allowed"), (404, "Not found"), (409, "Conflict"), (422, "Invalid input")],
+    [
+        (403, "Not allowed"),
+        (404, "Not found"),
+        (409, "Conflict"),
+        (413, "Too large"),
+        (422, "Invalid input"),
+        (429, "Slow down"),
+    ],
 )
 def test_error_messages(
     respx_mock: respx.MockRouter, capsys: pytest.CaptureFixture[str], code: int, text: str
@@ -72,6 +79,38 @@ def test_error_messages(
     err = capsys.readouterr().err
     assert text in err
     assert "nope" in err
+
+
+@pytest.mark.usefixtures("logged_in")
+def test_422_list_detail_is_readable(
+    respx_mock: respx.MockRouter, capsys: pytest.CaptureFixture[str]
+) -> None:
+    detail = [{"loc": ["body", "title"], "msg": "too long"}, {"loc": ["body", "x"], "msg": "bad"}]
+    respx_mock.get(f"{API_URL}/x").mock(return_value=httpx.Response(422, json={"detail": detail}))
+    with pytest.raises(typer.Exit):
+        api.client().get("/x")
+    assert "Invalid input: title: too long; x: bad" in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("logged_in")
+def test_429_hint_uses_retry_after(
+    respx_mock: respx.MockRouter, capsys: pytest.CaptureFixture[str]
+) -> None:
+    respx_mock.get(f"{API_URL}/x").mock(
+        return_value=httpx.Response(429, json={"detail": "Too many."}, headers={"Retry-After": "7"})
+    )
+    with pytest.raises(typer.Exit):
+        api.client().get("/x")
+    err = capsys.readouterr().err
+    assert "Slow down: Too many." in err and "Wait 7 s and try again." in err
+
+
+@pytest.mark.usefixtures("logged_in")
+def test_429_default_hint(respx_mock: respx.MockRouter, capsys: pytest.CaptureFixture[str]) -> None:
+    respx_mock.get(f"{API_URL}/x").mock(return_value=httpx.Response(429, json={"detail": "x"}))
+    with pytest.raises(typer.Exit):
+        api.client().get("/x")
+    assert "Wait a moment and try again." in capsys.readouterr().err
 
 
 @pytest.mark.usefixtures("logged_in")

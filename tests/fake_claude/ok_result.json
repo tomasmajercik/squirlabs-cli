@@ -1,7 +1,7 @@
 {
   "summary": "Finished exercises 3.10 to 3.13. Exercise 3.14 is still unsolved.",
   "context": "## Context\nWe work through the past exams. 3.10 to 3.13 are solved; 3.14 fails.\n\n## User\nStarts from zero, wants theory first.\n\n## Done\n3.10 to 3.13.\n\n## In progress\n3.14.\n\n## Next\n#11: Re-read example 3.6, then redo 3.14.\n\n## Files\nnotes/3.6.md\n\n## Open questions\nnone\n",
-  "next_step": {"title": "Re-read example 3.6, then redo 3.14", "why": "It unblocks the sub-goal.", "task": 11},
+  "next_step": {"title": "Re-read example 3.6, then redo 3.14", "why": "It unblocks the goal.", "task": 11},
   "task_changes": [
     {"op": "add", "title": "Re-read example 3.6", "column": "todo", "subgoal": 3, "notes": "Needed for 3.14"},
     {"op": "move", "task": 11, "column": "done"},

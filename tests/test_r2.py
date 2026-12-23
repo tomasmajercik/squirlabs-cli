@@ -426,4 +426,4 @@ def test_prompt_rules_block_has_the_library_add_line() -> None:
     text = checkout.load_template()
     assert "sqr library add rule --title" in text and "sqr library edit <n> --stdin" in text
     assert "propose edit-text" not in text
-    assert text.index("Goal or sub-goal changes") < text.index("sqr library add")
+    assert text.index("Goal or goal changes") < text.index("sqr library add")

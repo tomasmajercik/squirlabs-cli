@@ -99,7 +99,7 @@ undo each change:
 An archived project: `sqr checkin` says so first (and where to restore it), then shows the usual
 output. Saving contexts and task commands keep working, nothing is lost.
 
-Task and sub-goal numbers are per project (`#12`, "sub-goal 3"). You and the agent only ever type
+Task and goal numbers are per project (`#12`, "goal 3"). You and the agent only ever type
 these numbers.
 
 ## Updating
@@ -121,11 +121,11 @@ This runs `uv tool upgrade sqr`, then refreshes the Claude Code hooks and slash 
 | `checkin [hash] [--open]`, `checkout [note] [--stdin]` | The session loop (see above). `checkin` also shows question options (recommended one marked, answer command per option) and setup proposals |
 | `context` | Print the brief that new sessions start with |
 | `goal` | Show or edit the top goal |
-| `sub` | Sub-goals: `list`, `add`, `start`, `done`, `due <n> <date\|none>`, `reopen <n>`. A sub-goal closes itself when its last open task is done; `reopen` undoes that |
+| `goal` (alias `sub`) | Goals: `list`, `add`, `start`, `done`, `due <n> <date\|none>`, `reopen <n>`. A goal closes itself when its last open task is done; `reopen` undoes that |
 | `board`, `task` | The task board, columns in this order: ideas, todo, decision, in_progress, issue, validation, done. `task add\|mv\|edit\|show\|verify` by number |
 | `ask`, `answer` | `ask <n> "question" [--option A --option B [--option C]] [--recommend N]` parks a task in decision (2 or 3 options, one can be recommended). `answer <n> ["text"] [--option N]` answers it: an option, text, or both (your action: `--as-me`). `task show`, `board` and `checkin` list the options, mark the recommended one and give the answer command for each |
 | `remind` | Reminders in this project: `remind "text" --at "2027-01-31 14:30"` (or `--at 2027-01-31`, 09:00; or `--at 14:30`, today, else tomorrow) or `--in 30m\|2h\|3d`; `remind list [--all]` (also plain `remind`), `remind done <n>`, `remind rm <n>` (`r3` works too). Times are your machine's local time |
-| `propose`, `review` | Propose changes (`rewrite-goal`, `add-subgoal`, `activate-subgoal`, `complete-subgoal`, `set-deadline`, `edit-text`, `setup`); accept or reject them. `propose setup [--goal "..."] [--subgoal "..."] [--task "..."]...` records a first setup (top goal, one sub-goal, up to 15 tasks) that one accept adds in full; `review` and `checkin` show it as a list |
+| `propose`, `review` | Propose changes (`rewrite-goal`, `add-goal`, `activate-goal`, `complete-goal`, `set-deadline`, `edit-text`, `setup`); accept or reject them. `propose setup [--goal "..."] [--subgoal "..."] [--task "..."]...` records a first setup (top goal, one goal, up to 15 tasks) that one accept adds in full; `review` and `checkin` show it as a list |
 | `library` | Rules and workflows: `list [--all]`, `show <n>`, `add`, `edit <n>`, `use <n>`, `diagram <n>`, `history`, `undo <id>` |
 | `space` | Spaces: areas of life with working-style rules |
 | `undo` | Undo one task event |
@@ -136,7 +136,7 @@ Run `sqr <command> --help` for details. Use `--as-me` (or `SQR_AS_ME=1`) for act
 
 Options worth knowing:
 
-- `sqr task add "title" --sub 3` and `--sub "exam"`: attach to a sub-goal by number or by title (default: the active one); `--no-sub` leaves it out.
+- `sqr task add "title" --goal 3` and `--goal "exam"` (`--sub` still works): attach to a goal by number or by title (default: the active one); `--no-goal` leaves it out.
 - `sqr task add|edit --for agent|human|anyone`: who a task is for. The agent never starts a task marked for you.
 - `sqr checkin -p <slug>` or a hash: `sqr checkin a1b2c3d`. In a linked folder a hex-looking argument is tried as a hash first, then as a project slug.
 - `sqr checkout --retry` re-runs the latest failed background check-out.

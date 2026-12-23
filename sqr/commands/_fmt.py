@@ -159,7 +159,7 @@ def describe_event(event: dict[str, Any]) -> str:
     for key, name in (
         ("title", "title"),
         ("notes_md", "notes"),
-        ("subgoal_id", "sub-goal"),
+        ("subgoal_id", "goal"),
         ("assignee", "who it is for"),
         ("blocker_md", "blocker"),
         ("question_md", "question"),

@@ -426,9 +426,9 @@ def _pre_compact(payload: dict[str, Any]) -> None:
         return
     out = [
         "sqr: when you write the compaction summary, keep these verbatim: the project's top goal,",
-        "the active sub-goal and the task you are working on right now.",
+        "the active goal and the task you are working on right now.",
     ]
-    quoted = _brief_lines(slug, "top goal", "active sub-goal")
+    quoted = _brief_lines(slug, "top goal", "active goal")
     if quoted:
         out.append("From the last brief: " + " | ".join(quoted))
     print("\n".join(out))

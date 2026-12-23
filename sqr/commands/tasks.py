@@ -22,16 +22,20 @@ ForOpt = Annotated[str | None, typer.Option("--for", help="Who it is for: agent,
 def add(
     title: Annotated[str, typer.Argument(help="Task title.")],
     column: Annotated[str, typer.Option("--column", "-c", help="Column to put it in.")] = "todo",
-    sub: Annotated[
+    goal: Annotated[
         str | None,
-        typer.Option("--sub", help="Sub-goal number or title (default: the active one)."),
+        typer.Option("--goal", help="Goal number or title (default: the active one)."),
     ] = None,
-    no_sub: Annotated[bool, typer.Option("--no-sub", help="Don't attach to a sub-goal.")] = False,
+    no_goal: Annotated[bool, typer.Option("--no-goal", help="Don't attach to a goal.")] = False,
+    sub: Annotated[str | None, typer.Option("--sub", hidden=True)] = None,  # old name of --goal
+    no_sub: Annotated[bool, typer.Option("--no-sub", hidden=True)] = False,  # old --no-goal
     notes: Annotated[str | None, typer.Option("--notes", help="Notes (markdown).")] = None,
     for_: ForOpt = None,
     project: ProjectOpt = None,
 ) -> None:
     """Stash a new task on the board."""
+    sub = goal if goal is not None else sub
+    no_sub = no_goal or no_sub
     col = _fmt.parse_column(column)
     if col == "decision":
         fail("A decision task needs a question.", 'Use `sqr ask <task> "question"` instead.')
@@ -47,8 +51,8 @@ def add(
     if sub is not None and not no_sub:
         body["subgoal_id"] = numbers.subgoal(client, slug, sub)["id"]
     elif not no_sub:
-        # DECISION: a task added without --sub goes under the active sub-goal (if any), so the
-        # sub-goal's progress counts it. --no-sub opts out.
+        # DECISION: a task added without --goal goes under the active goal (if any), so the
+        # goal's progress counts it. --no-goal opts out.
         subgoals = client.get(f"/projects/{slug}/subgoals")
         active = next((s["id"] for s in subgoals if s.get("status") == "active"), None)
         if active is not None:
@@ -58,20 +62,20 @@ def add(
 
 
 def _subgoal_closed_note(client: api.Api, slug: str, task: dict[str, Any]) -> None:
-    """After a delete: say so if the task's sub-goal closed itself. Never fails the delete."""
+    """After a delete: say so if the task's goal closed itself. Never fails the delete."""
     try:
         if task.get("subgoal_id") is None:
             return
         subs = client.get(f"/projects/{slug}/subgoals")
         sub = next((s for s in subs if s["id"] == task["subgoal_id"]), None)
         if sub and sub.get("auto_closed_at") and sub.get("status") == "done":
-            console.print(f"Sub-goal {sub['number']} closed itself.", markup=False)
+            console.print(f"Goal {sub['number']} closed itself.", markup=False)
     except Exception:  # noqa: BLE001 - a note must never fail the delete
         return
 
 
 def _closed_note(client: api.Api, slug: str, task: dict[str, Any]) -> None:
-    """After a move to done: say so if the task's sub-goal closed itself. Never fails the move."""
+    """After a move to done: say so if the task's goal closed itself. Never fails the move."""
     try:
         if task.get("column") != "done" or task.get("subgoal_id") is None:
             return
@@ -79,7 +83,7 @@ def _closed_note(client: api.Api, slug: str, task: dict[str, Any]) -> None:
         sub = next((s for s in subs if s["id"] == task["subgoal_id"]), None)
         if sub and sub.get("auto_closed_at") and sub.get("status") == "done":
             console.print(
-                f"Sub-goal {sub['number']} closed itself: all its tasks are done.", markup=False
+                f"Goal {sub['number']} closed itself: all its tasks are done.", markup=False
             )
     except (typer.Exit, KeyError, TypeError, AttributeError):
         return
@@ -118,15 +122,17 @@ def edit(
     task_ref: TaskArg,
     title: Annotated[str | None, typer.Option("--title", help="New title.")] = None,
     notes: Annotated[str | None, typer.Option("--notes", help="Replace the notes.")] = None,
-    sub: Annotated[str | None, typer.Option("--sub", help="Sub-goal number or title.")] = None,
+    goal: Annotated[str | None, typer.Option("--goal", help="Goal number or title.")] = None,
+    sub: Annotated[str | None, typer.Option("--sub", hidden=True)] = None,  # old name of --goal
     blocker: Annotated[
         str | None, typer.Option("--blocker", help="What blocks it (empty string clears).")
     ] = None,
     for_: ForOpt = None,
     project: ProjectOpt = None,
 ) -> None:
-    """Change a task's title, notes, sub-goal, blocker or who it is for."""
+    """Change a task's title, notes, goal, blocker or who it is for."""
     numbers.parse(task_ref)
+    sub = goal if goal is not None else sub
     body: dict[str, Any] = {}
     if title is not None:
         if not title.strip():
@@ -139,7 +145,7 @@ def edit(
     if for_ is not None:
         body["assignee"] = _fmt.parse_assignee(for_)
     if not body and sub is None:
-        fail("Nothing to change.", "Pass --title, --notes, --sub, --blocker or --for.")
+        fail("Nothing to change.", "Pass --title, --notes, --goal, --blocker or --for.")
     slug = resolve_slug(project)
     client = api.client()
     found = numbers.task(client, slug, task_ref)
@@ -166,7 +172,7 @@ def show(task_ref: TaskArg, project: ProjectOpt = None) -> None:
     if t["column"] == "done" and t.get("verified_at"):
         console.print("  [dim]✓ verified[/dim]")
     sub_no = t.get("subgoal_number")
-    console.print(f"  sub-goal   {sub_no if sub_no is not None else '-'}")
+    console.print(f"  goal   {sub_no if sub_no is not None else '-'}")
     if t.get("question_md"):
         console.print(f"  question   {t['question_md']}")
         for i, o in enumerate(_fmt.option_list(t), 1):

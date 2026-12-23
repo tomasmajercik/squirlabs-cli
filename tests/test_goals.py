@@ -78,7 +78,7 @@ def test_sub_list(run: Run, respx_mock: respx.MockRouter, linked: Callable[[str]
     )
     result = run("sub", "list")
     assert result.exit_code == 0, result.stderr
-    assert "sub-goal 7" in result.stdout
+    assert "goal 7" in result.stdout
     assert "Past exams" in result.stdout
     assert "3/7" in result.stdout
     assert "done when: 5 solved" in result.stdout
@@ -102,7 +102,7 @@ def test_sub_add_start(run: Run, respx_mock: respx.MockRouter) -> None:
         "status": "active",
         "due_on": "2027-01-31",
     }
-    assert "Sub-goal 9 added" in result.stdout
+    assert "Goal 9 added" in result.stdout
     assert route.calls.last.request.headers["Authorization"] == f"Bearer {OWNER_TOKEN}"
 
 
@@ -132,7 +132,7 @@ def test_sub_start_and_done(
         return_value=httpx.Response(200, json={"id": 70, "number": 7, "status": "x"})
     )
     r = run("--as-me", "sub", "start", "7")
-    assert r.exit_code == 0 and "Sub-goal 7 is now active" in r.stdout
+    assert r.exit_code == 0 and "Goal 7 is now active" in r.stdout
     assert json.loads(route.calls.last.request.content) == {"status": "active"}
     assert run("--as-me", "sub", "done", "#7").exit_code == 0
     assert json.loads(route.calls.last.request.content) == {"status": "done"}
@@ -170,12 +170,12 @@ def test_sub_unknown_and_ambiguous(
         )
     )
     r = run("--as-me", "sub", "start", "9")
-    assert r.exit_code == 1 and "No sub-goal 9" in r.stderr
+    assert r.exit_code == 1 and "No goal 9" in r.stderr
     r = run("--as-me", "sub", "start", "exam")
     assert r.exit_code == 1
-    assert "sub-goal 1: Exam notes" in r.stderr and "sub-goal 2: Exam drills" in r.stderr
+    assert "goal 1: Exam notes" in r.stderr and "goal 2: Exam drills" in r.stderr
     r = run("--as-me", "sub", "start", "nothing")
-    assert r.exit_code == 1 and "No sub-goal matches" in r.stderr
+    assert r.exit_code == 1 and "No goal matches" in r.stderr
     # an exact title that occurs twice prefers the one that isn't done
     respx_mock.patch(f"{API_URL}/subgoals/4").mock(
         return_value=httpx.Response(200, json={"id": 4, "number": 4, "status": "active"})
@@ -232,5 +232,28 @@ def test_sub_reopen(run: Run, respx_mock: respx.MockRouter, linked: Callable[[st
     )
     r = run("--as-me", "sub", "reopen", "7")
     assert r.exit_code == 0, r.stderr
-    assert "Sub-goal 7 is open again" in r.stdout
+    assert "Goal 7 is open again" in r.stdout
     assert route.calls.last.request.headers["Authorization"] == f"Bearer {OWNER_TOKEN}"
+
+
+@pytest.mark.usefixtures("logged_in")
+def test_goal_group_and_sub_alias(
+    run: Run, respx_mock: respx.MockRouter, linked: Callable[[str], None]
+) -> None:
+    linked("maths")
+    respx_mock.get(f"{API_URL}/projects/maths/subgoals").mock(
+        return_value=httpx.Response(200, json=SUBS)
+    )
+    for name in ("goal", "sub"):
+        result = run(name, "list")
+        assert result.exit_code == 0, result.stderr
+        assert "goal 7" in result.stdout
+
+
+def test_help_says_goal_not_sub(run: Run) -> None:
+    out = run("--help").stdout
+    assert "goal" in out and "sub-goal" not in out.lower()
+    lines = [ln for ln in out.splitlines() if ln.strip().startswith(("│ sub ", "sub "))]
+    assert lines == []  # the alias is hidden
+    group = run("goal", "--help").stdout
+    assert "list" in group and "sub-goal" not in group.lower()

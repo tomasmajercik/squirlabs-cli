@@ -252,7 +252,7 @@ def test_mv_done_reports_sub_goal_closing(
     )
     r = run("task", "mv", "12", "done")
     assert r.exit_code == 0, r.stderr
-    assert "Sub-goal 7 closed itself: all its tasks are done." in r.stdout
+    assert "Goal 7 closed itself: all its tasks are done." in r.stdout
 
 
 def test_mv_done_without_closing_prints_nothing_extra(
@@ -368,7 +368,7 @@ def test_show_lists_events(
     assert "(undone)" in out
     assert "was #88" in out
     assert "for        you" in out
-    assert "sub-goal   7" in out
+    assert "goal   7" in out
 
 
 def test_verify_uses_owner_token_and_undo(
@@ -402,3 +402,21 @@ def test_show_marks_verified_done(
         )
     )
     assert "✓ verified" in run("task", "show", "12").stdout
+
+
+def test_goal_option_is_the_visible_name(
+    respx_mock: respx.MockRouter, run: Run, linked: Callable[[str], None]
+) -> None:
+    linked("maths")
+    _subs(respx_mock, id=4, number=4)
+    route = respx_mock.post(f"{API_URL}/projects/maths/tasks").mock(
+        return_value=httpx.Response(201, json=_task())
+    )
+    r = run("task", "add", "A", "--goal", "4")
+    assert r.exit_code == 0, r.stderr
+    assert json.loads(route.calls.last.request.content)["subgoal_id"] == 4
+    r = run("task", "add", "A", "--no-goal")
+    assert r.exit_code == 0, r.stderr
+    assert "subgoal_id" not in json.loads(route.calls.last.request.content)
+    help_ = run("task", "add", "--help").stdout
+    assert "--goal" in help_ and "--sub" not in help_ and "sub-goal" not in help_.lower()

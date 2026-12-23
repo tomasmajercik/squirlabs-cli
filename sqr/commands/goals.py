@@ -1,22 +1,36 @@
-"""`sqr goal [--edit]` and `sqr sub list | add | start | done`."""
+"""`sqr goal [--edit]` and `sqr goal list | add | start | done`. `sqr sub ...` is a hidden alias."""
 
 from typing import Annotated, Any
 
 import typer
 from rich.markup import escape
+from typer.core import TyperGroup
 
 from sqr import api, numbers
 from sqr.commands import _fmt
 from sqr.project import resolve_slug
 from sqr.ui import console, edit_text, ok
 
-sub_app = typer.Typer(help="Sub-goals of a project (changes are owner only).", no_args_is_help=True)
+
+class GoalGroup(TyperGroup):
+    """`sqr goal` alone (or `sqr goal <slug> --edit`) shows or edits the top goal; the named
+    subcommands (list, add, ...) work on the goals of a project."""
+
+    def parse_args(self, ctx: Any, args: list[str]) -> list[str]:
+        if not args or (args[0] not in self.commands and args[0] not in ctx.help_option_names):
+            args = ["top", *args]
+        return super().parse_args(ctx, args)
+
+
+sub_app = typer.Typer(
+    cls=GoalGroup, help="Goals of a project (changes are owner only).", no_args_is_help=False
+)
 
 ProjectOpt = Annotated[
     str | None, typer.Option("--project", "-p", help="Project slug (default: from .sqr).")
 ]
 
-SubArg = Annotated[str, typer.Argument(metavar="SUB", help="Sub-goal number or title.")]
+SubArg = Annotated[str, typer.Argument(metavar="GOAL", help="Goal number or title.")]
 
 _MARK = {"active": "▶", "planned": "·", "done": "✓"}
 
@@ -53,11 +67,11 @@ def goal(
 
 @sub_app.command("list")
 def sub_list(project: ProjectOpt = None) -> None:
-    """List sub-goals with progress."""
+    """List goals with progress."""
     slug = resolve_slug(project)
     subs: list[dict[str, Any]] = api.client().get(f"/projects/{slug}/subgoals")
     if not subs:
-        console.print('No sub-goals yet. Add one with `sqr --as-me sub add "<title>"`.')
+        console.print('No goals yet. Add one with `sqr --as-me goal add "<title>"`.')
         return
     for s in subs:
         mark = _MARK.get(s["status"], "·")
@@ -67,7 +81,7 @@ def sub_list(project: ProjectOpt = None) -> None:
             bits.append("closed by itself")
         text = " · ".join(bits)
         console.print(
-            f"{mark} [dim]sub-goal {s.get('number', '?')}[/dim] {escape(s['title'])}"
+            f"{mark} [dim]goal {s.get('number', '?')}[/dim] {escape(s['title'])}"
             f"  [dim]{text}[/dim]",
             end="",
         )
@@ -82,15 +96,15 @@ def sub_list(project: ProjectOpt = None) -> None:
 
 @sub_app.command("add")
 def sub_add(
-    title: Annotated[str, typer.Argument(help="Title of the sub-goal.")],
+    title: Annotated[str, typer.Argument(help="Title of the goal.")],
     done_when: Annotated[
         str | None, typer.Option("--done-when", help="What 'done' looks like.")
     ] = None,
-    start: Annotated[bool, typer.Option("--start", help="Make it the active sub-goal.")] = False,
+    start: Annotated[bool, typer.Option("--start", help="Make it the active goal.")] = False,
     due: Annotated[str | None, typer.Option("--due", help="Deadline, YYYY-MM-DD.")] = None,
     project: ProjectOpt = None,
 ) -> None:
-    """Add a sub-goal (owner only)."""
+    """Add a goal (owner only)."""
     body: dict[str, Any] = {"title": title}
     if done_when:
         body["done_when_md"] = done_when
@@ -100,7 +114,7 @@ def sub_add(
         body["due_on"] = _fmt.parse_date(due)
     slug = resolve_slug(project)
     sub = api.client().post(f"/projects/{slug}/subgoals", body)
-    ok(f"Sub-goal {sub['number']} added{' and active' if start else ''}.")
+    ok(f"Goal {sub['number']} added{' and active' if start else ''}.")
 
 
 def _patch(sub_ref: str, project: str | None, body: dict[str, Any]) -> dict[str, Any]:
@@ -112,16 +126,16 @@ def _patch(sub_ref: str, project: str | None, body: dict[str, Any]) -> dict[str,
 
 @sub_app.command("start")
 def sub_start(sub_ref: SubArg, project: ProjectOpt = None) -> None:
-    """Make a sub-goal the active one (owner only)."""
+    """Make a goal the active one (owner only)."""
     sub = _patch(sub_ref, project, {"status": "active"})
-    ok(f"Sub-goal {sub['number']} is now active.")
+    ok(f"Goal {sub['number']} is now active.")
 
 
 @sub_app.command("done")
 def sub_done(sub_ref: SubArg, project: ProjectOpt = None) -> None:
-    """Mark a sub-goal as done (owner only)."""
+    """Mark a goal as done (owner only)."""
     sub = _patch(sub_ref, project, {"status": "done"})
-    ok(f"Sub-goal {sub['number']} is done.")
+    ok(f"Goal {sub['number']} is done.")
 
 
 @sub_app.command("due")
@@ -130,23 +144,23 @@ def sub_due(
     date: Annotated[str, typer.Argument(help="YYYY-MM-DD, or `none` to clear.")],
     project: ProjectOpt = None,
 ) -> None:
-    """Set or clear a sub-goal's deadline (owner only)."""
+    """Set or clear a goal's deadline (owner only)."""
     due = _fmt.parse_due(date)
     sub = _patch(sub_ref, project, {"due_on": due})
     if due is None:
-        ok(f"Sub-goal {sub['number']} has no deadline.")
+        ok(f"Goal {sub['number']} has no deadline.")
     else:
-        ok(f"Sub-goal {sub['number']} is due {due}.")
+        ok(f"Goal {sub['number']} is due {due}.")
 
 
 @sub_app.command("reopen")
 def sub_reopen(sub_ref: SubArg, project: ProjectOpt = None) -> None:
-    """Reopen a sub-goal that is done, e.g. one that closed itself (owner only)."""
+    """Reopen a goal that is done, e.g. one that closed itself (owner only)."""
     slug = resolve_slug(project)
     client = api.client()
     found = numbers.subgoal(client, slug, sub_ref)
     sub = client.post(f"/subgoals/{found['id']}/reopen")
-    ok(f"Sub-goal {sub['number']} is open again ({sub['status']}).")
+    ok(f"Goal {sub['number']} is open again ({sub['status']}).")
 
 
 @sub_app.command("rm")
@@ -155,30 +169,31 @@ def sub_rm(
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Don't ask for confirmation.")] = False,
     project: ProjectOpt = None,
 ) -> None:
-    """Delete a sub-goal; its tasks stay and lose it (owner only: use --as-me)."""
+    """Delete a goal; its tasks stay and lose it (owner only: use --as-me)."""
     slug = resolve_slug(project)
     client = api.client()
     found = numbers.subgoal(client, slug, sub_ref)
     tasks: list[dict[str, Any]] = client.get(f"/projects/{slug}/tasks", subgoal_id=found["id"])
     n = len(tasks)
     stay = (
-        f"Its {n} task{'s' if n != 1 else ''} stay on the board without a sub-goal."
+        f"Its {n} task{'s' if n != 1 else ''} stay on the board without a goal."
         if n
         else "It has no tasks."
     )
     if not yes and not typer.confirm(
-        f'Delete sub-goal {found["number"]} "{found["title"]}"? {stay}', default=False
+        f'Delete goal {found["number"]} "{found["title"]}"? {stay}', default=False
     ):
         console.print("Left as it was.")
         raise typer.Exit(1)
     result = client.delete(f"/subgoals/{found['id']}")
     unlinked = (result or {}).get("tasks_unlinked", n)
     ok(
-        f"Deleted sub-goal {found['number']}. "
-        f"{unlinked} task{'s' if unlinked != 1 else ''} lost the sub-goal."
+        f"Deleted goal {found['number']}. "
+        f"{unlinked} task{'s' if unlinked != 1 else ''} lost the goal."
     )
 
 
 def register(app: typer.Typer) -> None:
-    app.command("goal")(goal)
-    app.add_typer(sub_app, name="sub")
+    sub_app.command("top")(goal)
+    app.add_typer(sub_app, name="goal")
+    app.add_typer(sub_app, name="sub", hidden=True)

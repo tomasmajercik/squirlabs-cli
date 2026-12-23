@@ -1,6 +1,6 @@
 [project]
 name = "sqr"
-version = "0.2.2"
+version = "0.2.3"
 description = "SquirLabs command-line client: goals, a board and session history for Claude Code projects"
 readme = "README.md"
 requires-python = ">=3.12"

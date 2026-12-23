@@ -246,7 +246,7 @@ def test_review_shows_setup(respx_mock: respx.MockRouter, run: Run) -> None:
     for text in (
         "set up this project",
         "Top goal: Pass",
-        "Sub-goal: Papers",
+        "Goal: Papers",
         "Tasks (1):",
         "- Solve 2019",
     ):

@@ -14,7 +14,7 @@ import pytest
 
 from sqr import claude_session, config, hooks, paths
 
-BRIEF = "# maths\n\n## Top goal\nPass the final\n\n## Active sub-goal\nLinear algebra\n"
+BRIEF = "# maths\n\n## Top goal\nPass the final\n\n## Active goal\nLinear algebra\n"
 
 
 class Server:
@@ -29,6 +29,7 @@ class Server:
         self.title = title
         self.brief = brief
         self.saved = saved
+        self.status = 200
         self.hits: list[str] = []
         self.api_levels: list[str | None] = []
         outer = self
@@ -38,9 +39,9 @@ class Server:
                 outer.hits.append(self.path)
                 outer.api_levels.append(self.headers.get("X-Sqr-Api"))
                 time.sleep(outer.delay)
-                body = outer.brief.encode()
+                body = outer.brief.encode() if outer.status == 200 else b'{"detail": "no"}'
                 try:
-                    self.send_response(200)
+                    self.send_response(outer.status)
                     self.send_header("Content-Type", "text/markdown")
                     if outer.saved is not None:
                         self.send_header("X-Sqr-Saved", outer.saved)
@@ -257,7 +258,7 @@ def test_pre_compact_instruction(home: Path, project: Path) -> None:
     assert "top goal" in proc.stdout and "Pass the final" not in proc.stdout.splitlines()[0]
     # Quotes the text under each heading, not the heading itself.
     assert "Top goal: Pass the final" in proc.stdout
-    assert "Active sub-goal: Linear algebra" in proc.stdout
+    assert "Active goal: Linear algebra" in proc.stdout
     assert "## Top goal" not in proc.stdout
 
 
@@ -711,3 +712,15 @@ def test_pre_compact_takes_the_last_heading_not_one_in_a_rule(home: Path, projec
     proc, _ = hook("pre-compact", payload(project), home)
     assert "Top goal: Pass the final" in proc.stdout
     assert "WRONG" not in proc.stdout
+
+
+@pytest.mark.parametrize("status", [413, 422, 429])
+def test_session_start_is_silent_on_limit_errors(
+    home: Path, project: Path, serve: Callable[..., Server], status: int
+) -> None:
+    server = serve()
+    server.status = status
+    point_config(server.url)
+    proc, _ = hook("session-start", payload(project), home)
+    assert proc.returncode == 0
+    assert proc.stderr == "" and "Slow down" not in proc.stdout and "Too large" not in proc.stdout

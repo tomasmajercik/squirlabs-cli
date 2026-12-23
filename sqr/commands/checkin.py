@@ -386,7 +386,7 @@ def _type_own(owner: api.Api, slug: str, data: dict[str, Any]) -> bool:
     title = str(typer.prompt("  Your next step (Enter to go back)", default="", show_default=False))
     if not title.strip():
         return False
-    # DECISION: "type my own" creates a task in in_progress under the active sub-goal, so the
+    # DECISION: "type my own" creates a task in in_progress under the active goal, so the
     # step is tracked on the board like any other.
     body: dict[str, Any] = {"title": title.strip(), "column": "in_progress"}
     sub = data["heading"].get("active_subgoal")

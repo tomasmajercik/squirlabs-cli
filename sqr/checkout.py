@@ -161,7 +161,7 @@ def build_prompt(
     subgoals: list[dict[str, Any]],
     transcript: str,
 ) -> str:
-    """The prompt for the background summariser. Tasks and sub-goals are shown by number."""
+    """The prompt for the background summariser. Tasks and goals are shown by number."""
     sub_num = {s["id"]: s.get("number") for s in subgoals}
     task_lines = (
         "\n".join(
@@ -176,7 +176,7 @@ def build_prompt(
             f"{s.get('number')} | {s.get('status')} | {s.get('due_on') or '-'} | {s.get('title')}"
             for s in subgoals
         )
-        or "(no sub-goals yet)"
+        or "(no goals yet)"
     )
     values = {
         "NOTE": note.strip() or "(no note)",
@@ -236,7 +236,7 @@ class TaskChange(BaseModel):
     task: int | None = None  # task number
     title: str | None = None
     column: Column | None = None
-    subgoal: int | None = None  # sub-goal number
+    subgoal: int | None = None  # goal number
     notes: str | None = None
 
 
@@ -346,7 +346,7 @@ def apply_result(
         if ch.subgoal is not None:
             sub_id = sub_ids.get(ch.subgoal)
             if sub_id is None:
-                print(f"  note: unknown sub-goal {ch.subgoal}, left out", flush=True)
+                print(f"  note: unknown goal {ch.subgoal}, left out", flush=True)
         if ch.op == "add":
             if not ch.title or not ch.title.strip():
                 done(False, "add without title")
@@ -403,7 +403,7 @@ def apply_result(
         if p.kind in ("activate_subgoal", "complete_subgoal"):
             sid = sub_ids.get(payload.get("subgoal"))  # type: ignore[arg-type]
             if sid is None:
-                done(False, f"proposal {p.kind} for unknown sub-goal {payload.get('subgoal')}")
+                done(False, f"proposal {p.kind} for unknown goal {payload.get('subgoal')}")
                 continue
             payload = {"subgoal_id": sid}
         body = {"kind": p.kind, "payload": payload, "why": p.why, "session_id": session_id}
@@ -477,7 +477,7 @@ def _process(session_id: int, job: dict[str, Any], client: api.Api) -> None:
     brief = client.get_text(f"/projects/{slug}/context", **localtime.context_params())
     tasks = client.get(f"/projects/{slug}/tasks")
     subgoals = client.get(f"/projects/{slug}/subgoals")
-    print(f"fetched context ({len(brief)} chars), {len(tasks)} tasks, {len(subgoals)} sub-goals")
+    print(f"fetched context ({len(brief)} chars), {len(tasks)} tasks, {len(subgoals)} goals")
 
     tp = job.get("transcript_path")
     if not tp or not Path(tp).is_file():

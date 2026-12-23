@@ -96,10 +96,10 @@ def test_sub_rm_confirms_and_counts_tasks(
     )
     r = run("--as-me", "sub", "rm", "2", input="n\n")
     assert r.exit_code == 1 and not route.called
-    assert "Its 3 tasks stay on the board without a sub-goal" in _flat(r.stdout)
+    assert "Its 3 tasks stay on the board without a goal" in _flat(r.stdout)
     r = run("--as-me", "sub", "rm", "2", input="y\n")
     assert r.exit_code == 0, r.stderr
-    assert route.called and "Deleted sub-goal 2. 3 tasks lost the sub-goal." in r.stdout
+    assert route.called and "Deleted goal 2. 3 tasks lost the goal." in r.stdout
     route.calls.reset()
     r = run("--as-me", "sub", "rm", "2", "--yes")
     assert r.exit_code == 0 and route.called
@@ -349,7 +349,7 @@ def test_task_rm_says_when_the_subgoal_closed(
     )
     respx_mock.delete(f"{API_URL}/tasks/120").mock(return_value=httpx.Response(200, json=_event()))
     r = run("task", "rm", "12")
-    assert r.exit_code == 0 and "Sub-goal 4 closed itself." in r.stdout
+    assert r.exit_code == 0 and "Goal 4 closed itself." in r.stdout
 
 
 def test_confirm_prompts_show_no_empty_default(respx_mock: respx.MockRouter, run: Run) -> None:

@@ -16,7 +16,7 @@ from sqr.ui import console, fail, ok
 ProjectOpt = Annotated[
     str | None, typer.Option("--project", "-p", help="Project slug (default: from .sqr).")
 ]
-SubArg = Annotated[str, typer.Argument(metavar="SUB", help="Sub-goal number or title.")]
+SubArg = Annotated[str, typer.Argument(metavar="SUB", help="Goal number or title.")]
 WhyOpt = Annotated[str, typer.Option("--why", help="Why you propose this (required).")]
 SessionOpt = Annotated[
     int | None, typer.Option("--session", help="Session id this proposal came from.")
@@ -72,16 +72,16 @@ def setup_proposal(
     goal: Annotated[
         str | None, typer.Option("--goal", help="The top goal (one or two lines).")
     ] = None,
-    subgoal: Annotated[str | None, typer.Option("--subgoal", help="Title of one sub-goal.")] = None,
+    subgoal: Annotated[str | None, typer.Option("--subgoal", help="Title of one goal.")] = None,
     task: Annotated[
         list[str] | None,
-        typer.Option("--task", help="A task for the sub-goal. Repeat it (max 15)."),
+        typer.Option("--task", help="A task for the goal. Repeat it (max 15)."),
     ] = None,
     why: Annotated[str, typer.Option("--why", help="Why you propose this.")] = "",
     project: ProjectOpt = None,
     session: SessionOpt = None,
 ) -> None:
-    """Propose a first setup in one go: top goal, a sub-goal and its tasks. One accept adds all."""
+    """Propose a first setup in one go: top goal, a first goal and its tasks in one go."""
     payload: dict[str, Any] = {}
     if goal is not None:
         if not goal.strip():
@@ -89,7 +89,7 @@ def setup_proposal(
         payload["top_goal_md"] = goal.strip()
     if subgoal is not None:
         if not 1 <= len(subgoal.strip()) <= 200:
-            fail("The sub-goal title must be 1 to 200 characters.")
+            fail("The goal title must be 1 to 200 characters.")
         payload["subgoal"] = {"title": subgoal.strip()}
     titles = [t.strip() for t in task or []]
     if any(not 1 <= len(t) <= 200 for t in titles):
@@ -143,9 +143,10 @@ def rewrite_goal(
     _post(project, "rewrite_goal", {"top_goal_md": new.strip()}, why, session)
 
 
-@propose_app.command("add-subgoal")
+@propose_app.command("add-subgoal", hidden=True)
+@propose_app.command("add-goal")
 def add_subgoal(
-    title: Annotated[str, typer.Argument(help="Title of the sub-goal.")],
+    title: Annotated[str, typer.Argument(help="Title of the goal.")],
     why: WhyOpt,
     done_when: Annotated[
         str | None, typer.Option("--done-when", help="What done looks like.")
@@ -154,7 +155,7 @@ def add_subgoal(
     project: ProjectOpt = None,
     session: SessionOpt = None,
 ) -> None:
-    """Propose a new sub-goal."""
+    """Propose a new goal."""
     payload: dict[str, Any] = {"title": title}
     if done_when:
         payload["done_when_md"] = done_when
@@ -163,25 +164,27 @@ def add_subgoal(
     _post(project, "add_subgoal", payload, why, session)
 
 
-@propose_app.command("activate-subgoal")
+@propose_app.command("activate-subgoal", hidden=True)
+@propose_app.command("activate-goal")
 def activate_subgoal(
     sub: SubArg,
     why: WhyOpt,
     project: ProjectOpt = None,
     session: SessionOpt = None,
 ) -> None:
-    """Propose making a sub-goal the active one."""
+    """Propose making a goal the active one."""
     _post_sub(project, "activate_subgoal", sub, {}, why, session)
 
 
-@propose_app.command("complete-subgoal")
+@propose_app.command("complete-subgoal", hidden=True)
+@propose_app.command("complete-goal")
 def complete_subgoal(
     sub: SubArg,
     why: WhyOpt,
     project: ProjectOpt = None,
     session: SessionOpt = None,
 ) -> None:
-    """Propose marking a sub-goal as done."""
+    """Propose marking a goal as done."""
     _post_sub(project, "complete_subgoal", sub, {}, why, session)
 
 
@@ -193,7 +196,7 @@ def set_deadline(
     project: ProjectOpt = None,
     session: SessionOpt = None,
 ) -> None:
-    """Propose a deadline for a sub-goal (or removing it)."""
+    """Propose a deadline for a goal (or removing it)."""
     due = _fmt.parse_due(date)
     _post_sub(project, "set_deadline", sub, {"due_on": due}, why, session)
 

@@ -153,8 +153,16 @@ class Api:
             fail(f"Conflict: {detail}")
         if code == 426:
             fail(detail, None if "sqr update" in detail else "Run `sqr update`.")
+        if code == 413:
+            fail(f"Too large: {detail}")
         if code == 422:
             fail(f"Invalid input: {detail}")
+        if code == 429:
+            wait = resp.headers.get("Retry-After", "").strip()
+            hint = "Wait a moment and try again."
+            if wait.isdigit():
+                hint = f"Wait {wait} s and try again."
+            fail(f"Slow down: {detail}", hint)
         fail(f"Server error {code}: {detail}")
 
     def get(self, path: str, **params: Any) -> Any:

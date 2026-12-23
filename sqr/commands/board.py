@@ -41,7 +41,7 @@ def board(
     header(f"{resolved} · board")
     active = next((s for s in subgoals if s.get("status") == "active"), None)
     if active:
-        console.print(f"[bold]Heading to[/bold] sub-goal {active.get('number', '?')}: ", end="")
+        console.print(f"[bold]Heading to[/bold] goal {active.get('number', '?')}: ", end="")
         console.print(active["title"], markup=False, end="")
         console.print(
             f"  [dim]{active.get('tasks_done', 0)}/{active.get('tasks_total', 0)}[/dim]", end=""
