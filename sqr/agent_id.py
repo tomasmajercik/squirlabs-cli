@@ -82,26 +82,26 @@ def command(name: str) -> str:
         return f"/{name}"
 
 
-def codex_network_blocked() -> bool:
-    """True inside Codex's sandbox when it has the network switched off."""
-    return _flag("CODEX_SANDBOX_NETWORK_DISABLED") or _set("CODEX_SANDBOX")
-
-
-CODEX_NETWORK_HINT = (
-    "Codex blocks network access for this command. Approve the `sqr` command when Codex asks, "
-    "or add this to ~/.codex/config.toml: \\[sandbox_workspace_write] network_access = true"
+_CODEX_STEPS = (
+    "approve the `sqr` command when Codex asks, or add this to ~/.codex/config.toml: "
+    "\\[sandbox_workspace_write] network_access = true"
 )
+CODEX_NETWORK_HINT = "Codex blocks network access for this command. A" + _CODEX_STEPS[1:]
+CODEX_MAYBE_HINT = "If Codex blocks network access for this command: " + _CODEX_STEPS
 
 
 def unreachable(base_url: str, hint: str) -> tuple[str, str]:
-    """(message, hint) for a connection error: in Codex's network-off sandbox say what to do
-    there, elsewhere say the server can't be reached."""
+    """(message, hint) for a connection error. The "Can't reach" line always stays; inside Codex
+    the hint adds what to do about its sandbox (firm when the network is known to be off)."""
+    message = f"Can't reach the server at {base_url}."
     try:
-        if codex_network_blocked():
-            return CODEX_NETWORK_HINT, ""
+        if _flag("CODEX_SANDBOX_NETWORK_DISABLED"):
+            return message, f"{CODEX_NETWORK_HINT} {hint}".strip()
+        if _set("CODEX_SANDBOX"):
+            return message, f"{CODEX_MAYBE_HINT} {hint}".strip()
     except Exception:  # noqa: BLE001
         pass
-    return f"Can't reach the server at {base_url}.", hint
+    return message, hint
 
 
 def header_kind() -> str:

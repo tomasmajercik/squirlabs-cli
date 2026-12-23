@@ -31,7 +31,11 @@ serve = test_hooks.serve
 
 @pytest.mark.usefixtures("logged_in")
 @pytest.mark.parametrize(
-    ("var", "value"), [("CODEX_SANDBOX_NETWORK_DISABLED", "1"), ("CODEX_SANDBOX", "seatbelt")]
+    ("var", "value", "lead"),
+    [
+        ("CODEX_SANDBOX_NETWORK_DISABLED", "1", "Codex blocks network access for this command."),
+        ("CODEX_SANDBOX", "seatbelt", "If Codex blocks network access for this command:"),
+    ],
 )
 def test_codex_sandbox_connection_error_says_what_to_do(
     respx_mock: respx.MockRouter,
@@ -39,16 +43,17 @@ def test_codex_sandbox_connection_error_says_what_to_do(
     monkeypatch: pytest.MonkeyPatch,
     var: str,
     value: str,
+    lead: str,
 ) -> None:
     monkeypatch.setenv(var, value)
     respx_mock.get(f"{API_URL}/x").mock(side_effect=httpx.ConnectError("blocked"))
     with pytest.raises(typer.Exit):
         api.client().get("/x")
     err = " ".join(capsys.readouterr().err.split())
-    assert "Codex blocks network access for this command." in err
-    assert "Approve the `sqr` command when Codex asks" in err
+    assert f"Can't reach the server at {API_URL}." in err
+    assert lead in err
+    assert "pprove the `sqr` command when Codex asks" in err
     assert "[sandbox_workspace_write] network_access = true" in err
-    assert "Can't reach" not in err and "Is it running" not in err
 
 
 @pytest.mark.usefixtures("logged_in")
