@@ -195,6 +195,8 @@ def build_prompt(
 
 SECTIONS = ("Context", "User", "Done", "In progress", "Next", "Files", "Open questions")
 REQUIRED_SECTIONS = ("Context", "Next")
+# Optional, after Open questions: only in a shared project. Never reported as missing.
+OPTIONAL_SECTIONS = ("For the team",)
 
 
 def section_bodies(text: str) -> dict[str, str]:

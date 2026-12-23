@@ -575,3 +575,17 @@ def test_a_0_1_install_is_outdated_and_refresh_adds_the_new_hooks(run: Run, fake
 def test_parse_hook_takes_digits() -> None:
     assert install.parse_hook("/x/sqr hook session-start-3") == ("session-start-3", "/x/sqr")
     assert install.parse_hook("/x/sqr hook session-start-9") is None
+
+
+def test_refresh_replaces_an_unmodified_023_checkout(run: Run) -> None:
+    from pathlib import Path
+
+    assert run("install").exit_code == 0
+    out = paths.claude_dir() / "commands" / "checkout.md"
+    old = (Path(__file__).parent / "old_commands" / "checkout.v0.2.3.md").read_text()
+    assert "## For the team" not in old
+    out.write_text(old, encoding="utf-8")
+    assert install.is_outdated()
+    assert run("install", "--refresh").exit_code == 0
+    assert "## For the team" in out.read_text(encoding="utf-8")
+    assert not install.is_outdated()

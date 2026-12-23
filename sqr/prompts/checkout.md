@@ -70,6 +70,11 @@ Rules:
     start at once. Never "wait for ...": if the first move is the user's, say what they do and
     what you do with it. Then, on new lines, details and what not to do yet.
   - Files: paths needed for Next, with page or line (check the numbers, do not guess), and gotchas.
+    List the files changed or still being worked on, one per bullet, path first (colleagues'
+    agents are told not to touch them).
+  - If the brief says this project is shared, end "context" with "## For the team" after
+    "## Open questions": one or two sentences the colleagues must know (what changed that
+    concerns them, e.g. an API they use). Otherwise leave that heading out.
   - Write "none" instead of dropping a section. Do not repeat the goal, the board or task lists;
     the reader gets them from the brief. Write the content in the language the user used.
   - If you cannot write a good Context and Next, leave "context" out.

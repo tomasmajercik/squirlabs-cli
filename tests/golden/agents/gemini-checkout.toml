@@ -14,7 +14,7 @@ the rules in your brief:
 - A rule or workflow I asked for: add it yourself with `sqr library add rule|workflow --title "..." --stdin`;
   for a workflow draw its diagram at once, without asking (`sqr library diagram <n> --stdin`).
 
-**Step 2: write the full context.** Markdown with exactly these seven headings, in this order.
+**Step 2: write the full context.** Markdown with exactly these seven headings, in this order (plus one optional eighth, below).
 The headings are in English; write the content in the language I use with you. About 40 lines.
 Write for someone who saw none of this conversation. The reader already gets the goal, the board
 and the sqr rules from the brief, so do not repeat them and do not list tasks.
@@ -44,10 +44,15 @@ to do yet.
 
 ## Files
 Paths needed for Next, with page or line (check the numbers, do not guess), and gotchas.
-Carry over still-valid notes.
+Carry over still-valid notes. List the files you changed or are still working on, one per
+bullet, path first (colleagues' agents are told not to touch them).
 
 ## Open questions
 ```
+
+If the brief says this project is shared, end with `## For the team` after `## Open questions`:
+one or two sentences your colleagues must know (what changed that concerns them, e.g. an API
+they use). Otherwise leave that heading out.
 
 Write "none" under a heading instead of dropping it. Do not invent anything: if you do not know,
 say so.

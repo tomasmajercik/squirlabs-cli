@@ -664,3 +664,42 @@ def test_checkout_prunes_old_session_files(
     os.utime(old, (t, t))
     assert run("checkout", "--stdin", input=GOOD).exit_code == 0
     assert not old.exists() and new.exists()
+
+
+# --- ## For the team (shared projects, optional) --------------------------------------------------
+
+TEAM_CONTEXT = (
+    GOOD + "\n\n## For the team\nThe /tasks API now needs `limit`. Jana's client uses it.\n"
+)
+
+
+def test_for_the_team_is_optional_and_never_reported_missing() -> None:
+    assert checkout.check_context(GOOD) == ([], [])
+    assert checkout.check_context(TEAM_CONTEXT) == ([], [])
+    assert "For the team" not in checkout.SECTIONS
+
+
+def test_stdin_with_for_the_team_is_sent_unchanged(
+    run: Callable[..., Any], linked: Callable[[str], None], sessions_route: respx.Route
+) -> None:
+    linked("maths")
+    res = run("checkout", "--stdin", input=TEAM_CONTEXT)
+    assert res.exit_code == 0, res.stderr
+    assert json.loads(sessions_route.calls[0].request.content)["context_md"] == TEAM_CONTEXT
+    assert "no ##" not in res.stdout
+
+
+def test_checkout_texts_describe_for_the_team() -> None:
+    from importlib import resources
+
+    from sqr.agents import texts
+
+    prompt = (resources.files("sqr") / "prompts" / "checkout.md").read_text(encoding="utf-8")
+    for text in (
+        texts.template("checkout"),
+        texts.skill_text("checkout"),
+        texts.gemini_command_text("checkout"),
+        prompt,
+    ):
+        assert "## For the team" in text
+        assert "path first" in text
