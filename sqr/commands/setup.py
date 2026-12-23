@@ -478,6 +478,12 @@ def _refresh() -> None:
     sqr_bin = shutil.which("sqr")
     cmd = [sqr_bin] if sqr_bin else [sys.executable, "-m", "sqr"]
     subprocess.run([*cmd, "install", "--refresh"])
+    try:  # the new binary reports the version it now is
+        out = subprocess.run([*cmd, "--version"], capture_output=True, text=True, timeout=10)
+        if out.returncode == 0 and out.stdout.strip():
+            console.print(f"Now on: {out.stdout.strip()}", markup=False)
+    except (OSError, subprocess.SubprocessError, AttributeError):
+        pass
 
 
 def update() -> None:

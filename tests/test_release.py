@@ -196,7 +196,7 @@ def test_update_no_uv_on_path(run: Run, monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: called.append(a))
     r = run("update")
     assert "sqr wasn't installed with uv" in r.stdout
-    assert all("--refresh" in c[0] for c in called)  # only the refresh runs, never uv
+    assert all("--refresh" in c[0] or "--version" in c[0] for c in called)  # never uv
 
 
 def test_hook_fast_path_skips_version_machinery(tmp_path: Path) -> None:

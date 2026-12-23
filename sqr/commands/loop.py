@@ -10,7 +10,8 @@ from typing import Annotated, Any
 import typer
 from rich.markup import escape
 
-from sqr import api, claude_session, paths, project
+from sqr import api, claude_session, paths, project, tips
+from sqr.clean import clean
 from sqr.ui import console, err_console, fail, ok
 
 PICK_UP = "Pick it up in a new session with /checkin, or run `sqr checkin {h} --open`."
@@ -91,6 +92,8 @@ def save_context(slug: str, note: str, text: str, *, strict: bool) -> None:
     """Save a full context from stdin, byte for byte. `strict` requires Context and Next."""
     from sqr import checkout
 
+    text = clean(text)
+    note = clean(note)
     if not text.strip():
         fail("The context is empty. Nothing saved.")
     missing, other = checkout.check_context(text)
@@ -132,6 +135,7 @@ def save_context(slug: str, note: str, text: str, *, strict: bool) -> None:
     if strict and other:
         names = ", ".join(f"## {h}" for h in other)
         console.print(f"  Note: no {escape(names)} in it.", soft_wrap=True)
+    tips.show("checkout")
 
 
 def checkout_cmd(
@@ -185,7 +189,7 @@ def checkout_cmd(
         json={
             "kind": "checkout",
             "status": "processing",
-            "note": note.strip(),
+            "note": clean(note).strip(),
             "claude_session_id": claude_sid,
             "cwd": str(cwd),
             "start_cwd": start_cwd if isinstance(start_cwd, str) else None,
@@ -196,6 +200,7 @@ def checkout_cmd(
     checkout.write_job(sid, _job(slug, note.strip(), claude_sid, cwd, root, tp, short_id))
     claude_session.note_saved(claude_sid, short_id)
     _start(sid, root, short_id)
+    tips.show("checkout")
 
 
 def worker_cmd(session_id: Annotated[int, typer.Argument()]) -> None:

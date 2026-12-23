@@ -19,6 +19,7 @@ import typer
 from pydantic import BaseModel, Field, ValidationError
 
 from sqr import api, claude_session, config, localtime, paths
+from sqr.clean import clean
 from sqr.state import state
 
 MAX_TRANSCRIPT_CHARS = 100_000
@@ -511,7 +512,7 @@ def _process(session_id: int, job: dict[str, Any], client: api.Api) -> None:
         print(f"  next step: dropped unknown task #{step_task}", flush=True)
     patch: dict[str, Any] = {
         "status": "ready",
-        "summary_md": result.summary,
+        "summary_md": clean(result.summary or ""),
         "next_step": {
             "title": result.next_step.title,
             "why": result.next_step.why,
@@ -524,7 +525,7 @@ def _process(session_id: int, job: dict[str, Any], client: api.Api) -> None:
         if missing:
             print(f"  context dropped: missing {', '.join(missing)}", flush=True)
         else:
-            patch["context_md"] = result.context
+            patch["context_md"] = clean(result.context)
     else:
         print("  no full context in the answer; saving the summary only", flush=True)
     patched = _call(client, "PATCH", f"/sessions/{session_id}", patch)

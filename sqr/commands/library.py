@@ -7,7 +7,8 @@ from typing import Annotated, Any
 import typer
 from rich.markup import escape
 
-from sqr import api
+from sqr import api, tips
+from sqr.clean import clean
 from sqr.project import InvalidLink, linked_slug, resolve_slug
 from sqr.ui import console, fail, ok
 
@@ -47,12 +48,12 @@ def read_text(file: Path | None) -> str:
     """The new text from --file or stdin (never waits on a terminal)."""
     if file is not None:
         try:
-            return file.read_text(encoding="utf-8")
+            return clean(file.read_text(encoding="utf-8"))
         except OSError as e:
             fail(f"Can't read {file}: {e.strerror}.")
     if sys.stdin.isatty():
         fail("Give the text on stdin (--stdin) or with --file.")
-    return sys.stdin.read()
+    return clean(sys.stdin.read())
 
 
 def _where(item: dict[str, Any]) -> str:
@@ -76,6 +77,7 @@ def list_items(
             return
         for item in items:
             console.print(_line(item, f"{item.get('lines', 0)} lines"))
+        tips.show("library_list", client=client)
         return
     slug = resolve_slug(project)
     data = client.get(f"/projects/{slug}/library")
@@ -91,6 +93,7 @@ def list_items(
     if workflow:
         console.print(_line(workflow))
     console.print(f"  [dim]{data.get('lines', 0)} lines, {data.get('chars', 0)} characters[/dim]")
+    tips.show("library_list", client=client)
 
 
 @library_app.command("show")
@@ -123,7 +126,7 @@ def diagram(
 ) -> None:
     """Save the Mermaid diagram of a workflow (read from stdin)."""
     del stdin
-    mmd = sys.stdin.read()
+    mmd = clean(sys.stdin.read())
     if not mmd.strip():
         fail("The diagram is empty. Nothing saved.", "Pipe the Mermaid text in on stdin.")
     client = api.client()

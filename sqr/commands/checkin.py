@@ -11,7 +11,7 @@ from typing import Annotated, Any
 import typer
 from rich.text import Text
 
-from sqr import api, checkin_view, claude_session, config, paths
+from sqr import api, checkin_view, claude_session, config, paths, tips
 from sqr.commands import _fmt
 from sqr.project import project_root, safe_linked_slug
 from sqr.state import state
@@ -469,6 +469,7 @@ def checkin(
         with err_console.capture() as cap:
             try:
                 _run_md(ref, project, session)
+                tips.show("checkin", session, md=True)
                 return
             except _Message as e:
                 text = " ".join([str(e), e.hint or ""]).strip()
@@ -484,6 +485,7 @@ def checkin(
         _checkin_human(ref, project, open_)
     except _Message as e:
         fail(str(e), e.hint)
+    tips.show("checkin", session)
 
 
 def _checkin_human(ref: str | None, project: str | None, open_: bool) -> None:

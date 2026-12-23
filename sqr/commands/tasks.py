@@ -4,7 +4,8 @@ from typing import Annotated, Any
 
 import typer
 
-from sqr import api, numbers
+from sqr import api, numbers, tips
+from sqr.clean import clean
 from sqr.commands import _fmt
 from sqr.project import resolve_slug
 from sqr.ui import console, fail, ok
@@ -43,7 +44,7 @@ def add(
         fail("The title is empty.")
     body: dict[str, Any] = {"title": title.strip(), "column": col}
     if notes is not None:
-        body["notes_md"] = notes
+        body["notes_md"] = clean(notes)
     if for_ is not None:
         body["assignee"] = _fmt.parse_assignee(for_)
     slug = resolve_slug(project)
@@ -59,6 +60,7 @@ def add(
             body["subgoal_id"] = active
     task = client.post(f"/projects/{slug}/tasks", body)
     ok(f"#{task['number']} added to {task['column']}")
+    tips.show("task_add", client=client)
 
 
 def _subgoal_closed_note(client: api.Api, slug: str, task: dict[str, Any]) -> None:
@@ -139,7 +141,7 @@ def edit(
             fail("The title is empty.")
         body["title"] = title.strip()
     if notes is not None:
-        body["notes_md"] = notes
+        body["notes_md"] = clean(notes)
     if blocker is not None:
         body["blocker_md"] = blocker.strip() or None
     if for_ is not None:

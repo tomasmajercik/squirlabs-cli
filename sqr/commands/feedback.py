@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 import typer
 
 from sqr import __version__, api
+from sqr.clean import clean
 from sqr.ui import console, fail, ok
 
 Kind = Literal["bug", "idea", "other"]
@@ -34,7 +35,7 @@ def feedback(
         if text is None and sys.stdin.isatty():
             fail("Give the feedback text, or pipe it in.", 'Example: sqr feedback "..." --type bug')
         text = sys.stdin.read()
-    text = (text or "").strip()
+    text = clean(text or "").strip()
     if not text:
         fail("The feedback is empty. Nothing sent.")
     if len(text) > 5000:
