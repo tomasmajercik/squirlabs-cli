@@ -81,6 +81,9 @@ def task_ref(task: dict[str, Any]) -> str:
 
 def event_line(event: dict[str, Any]) -> str:
     num = event.get("task_number") or event["task_id"]
+    text = _fmt.describe_event(event)
+    if text.startswith(("deleted task", "restored task")):
+        return f"{_fmt.who(event)}: {text}"
     return f"{_fmt.who(event)}: #{num} {_fmt.describe_event(event)}"
 
 

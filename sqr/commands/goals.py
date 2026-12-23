@@ -149,6 +149,36 @@ def sub_reopen(sub_ref: SubArg, project: ProjectOpt = None) -> None:
     ok(f"Sub-goal {sub['number']} is open again ({sub['status']}).")
 
 
+@sub_app.command("rm")
+def sub_rm(
+    sub_ref: SubArg,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Don't ask for confirmation.")] = False,
+    project: ProjectOpt = None,
+) -> None:
+    """Delete a sub-goal; its tasks stay and lose it (owner only: use --as-me)."""
+    slug = resolve_slug(project)
+    client = api.client()
+    found = numbers.subgoal(client, slug, sub_ref)
+    tasks: list[dict[str, Any]] = client.get(f"/projects/{slug}/tasks", subgoal_id=found["id"])
+    n = len(tasks)
+    stay = (
+        f"Its {n} task{'s' if n != 1 else ''} stay on the board without a sub-goal."
+        if n
+        else "It has no tasks."
+    )
+    if not yes and not typer.confirm(
+        f'Delete sub-goal {found["number"]} "{found["title"]}"? {stay}', default=False
+    ):
+        console.print("Left as it was.")
+        raise typer.Exit(1)
+    result = client.delete(f"/subgoals/{found['id']}")
+    unlinked = (result or {}).get("tasks_unlinked", n)
+    ok(
+        f"Deleted sub-goal {found['number']}. "
+        f"{unlinked} task{'s' if unlinked != 1 else ''} lost the sub-goal."
+    )
+
+
 def register(app: typer.Typer) -> None:
     app.command("goal")(goal)
     app.add_typer(sub_app, name="sub")

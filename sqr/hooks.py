@@ -55,6 +55,11 @@ def _cache_file(slug: str) -> Path:
     return paths.cache_dir() / f"{slug}.md"
 
 
+def _gone_file(slug: str) -> Path:
+    """Marker: the server said this project was deleted (so hooks without a network call know)."""
+    return paths.cache_dir() / f"{slug}.gone"
+
+
 def _title_file(slug: str) -> Path:
     return paths.cache_dir() / f"{slug}.title"
 
@@ -66,6 +71,12 @@ def _cached_title(slug: str) -> str | None:
         return None
     return text or None
 
+
+class ProjectGone(Exception):
+    """The server says the linked project was deleted: hooks stay silent (and drop its cache)."""
+
+
+_GONE: tuple[str, str | None, str | None] = ("", None, None)
 
 SAVED_RE = re.compile(r"^(none|[0-9a-f]{4,7})$")
 
@@ -92,6 +103,8 @@ def _fetch_brief(slug: str) -> tuple[str, str | None, str | None] | None:
         },
         timeout=httpx.Timeout(FETCH_TIMEOUT),
     )
+    if resp.status_code == 404 and "No project" in resp.text:
+        raise ProjectGone
     if resp.status_code != 200:
         return None
     raw = resp.headers.get("X-Sqr-Session-Title")
@@ -121,6 +134,8 @@ def _fetch_total(slug: str) -> tuple[str, str | None, str | None] | None:
     def work() -> None:
         try:
             box.append(_fetch_brief(slug))
+        except ProjectGone:
+            box.append(_GONE)
         except BaseException:
             box.append(None)
 
@@ -263,8 +278,18 @@ def split_brief(text: str) -> tuple[list[str], bool]:
 def _fetch_or_cache(slug: str) -> tuple[str | None, str | None, str | None, bool]:
     """(brief, title, saved header, fetched). From the server, else the cache."""
     fetched = _fetch_total(slug)
+    if fetched is _GONE:
+        for f in (_cache_file(slug), _title_file(slug)):
+            with contextlib.suppress(OSError):
+                f.unlink()
+        with contextlib.suppress(OSError):
+            _gone_file(slug).parent.mkdir(parents=True, exist_ok=True)
+            _gone_file(slug).write_text("", encoding="utf-8")
+        return None, None, None, False
     if fetched is None:
         return _cached_brief(slug), _cached_title(slug), None, False
+    with contextlib.suppress(OSError):
+        _gone_file(slug).unlink(missing_ok=True)
     return fetched[0], fetched[1], fetched[2], True
 
 
@@ -397,7 +422,7 @@ def _brief_lines(slug: str, *markers: str) -> list[str]:
 def _pre_compact(payload: dict[str, Any]) -> None:
     cwd = _hook_dir(payload).resolve()
     slug = safe_linked_slug(cwd)
-    if slug is None:
+    if slug is None or _gone_file(slug).exists():
         return
     out = [
         "sqr: when you write the compaction summary, keep these verbatim: the project's top goal,",

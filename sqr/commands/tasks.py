@@ -57,6 +57,19 @@ def add(
     ok(f"#{task['number']} added to {task['column']}")
 
 
+def _subgoal_closed_note(client: api.Api, slug: str, task: dict[str, Any]) -> None:
+    """After a delete: say so if the task's sub-goal closed itself. Never fails the delete."""
+    try:
+        if task.get("subgoal_id") is None:
+            return
+        subs = client.get(f"/projects/{slug}/subgoals")
+        sub = next((s for s in subs if s["id"] == task["subgoal_id"]), None)
+        if sub and sub.get("auto_closed_at") and sub.get("status") == "done":
+            console.print(f"Sub-goal {sub['number']} closed itself.", markup=False)
+    except Exception:  # noqa: BLE001 - a note must never fail the delete
+        return
+
+
 def _closed_note(client: api.Api, slug: str, task: dict[str, Any]) -> None:
     """After a move to done: say so if the task's sub-goal closed itself. Never fails the move."""
     try:
@@ -178,6 +191,23 @@ def show(task_ref: TaskArg, project: ProjectOpt = None) -> None:
         console.print(line, end="")
         console.print(_fmt.describe_event(e), markup=False, end="")
         console.print("  [dim](undone)[/dim]" if e.get("undone_at") else "")
+
+
+@task_app.command("rm")
+def rm(task_ref: TaskArg, project: ProjectOpt = None) -> None:
+    """Delete a task (an agent may delete only tasks it created; use --as-me for the rest)."""
+    slug = resolve_slug(project)
+    client = api.client()
+    found = numbers.task(client, slug, task_ref)
+    result = client.delete(f"/tasks/{found['id']}")
+    event_id = (result or {}).get("event", {}).get("id")
+    title = found.get("title", "")
+    undo = "sqr --as-me undo" if client.as_me else "sqr undo"
+    line = f'Deleted task #{found["number"]} "{title}".'
+    if event_id is not None:
+        line += f" Undo: {undo} {event_id}"
+    ok(line, soft_wrap=True)
+    _subgoal_closed_note(client, slug, found)
 
 
 @task_app.command("verify")

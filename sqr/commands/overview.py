@@ -55,6 +55,9 @@ def show_overview() -> None:
         f"{APP_NAME} · {plural(t['spaces'], 'space')} · {plural(t['projects'], 'project')}"
         f" · {plural(t['questions'], 'question')} waiting"
     )
+    if not data["spaces"]:
+        console.print("No spaces yet. Run `sqr init` in a project folder to start.")
+        return
     rows = [_row_cells(p) for s in data["spaces"] for p in s["projects"]]
     widths = [max((len(r[i]) for r in rows), default=0) for i in range(3)]
     for space in data["spaces"]:

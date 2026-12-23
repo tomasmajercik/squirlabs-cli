@@ -69,6 +69,15 @@ def _keep_unsaved(slug: str, note: str, text: str) -> None:
             "Copy it from this conversation before you close it."
         )
         return
+    if api.gone_seen:
+        err_console.print("[red]✗[/red] Nothing was saved: the project was deleted.")
+        err_console.print(f"  Your text is kept in {escape(str(target))}", soft_wrap=True)
+        err_console.print(
+            "  Run `sqr init` to link this folder to a project, then save it with "
+            "`sqr checkout --stdin < <that file>`.",
+            soft_wrap=True,
+        )
+        return
     cmd = "sqr checkout "
     if note.strip():
         cmd += shlex.quote(note.strip()) + " "

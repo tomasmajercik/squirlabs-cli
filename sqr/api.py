@@ -14,6 +14,7 @@ import httpx
 from sqr import config, paths
 from sqr.activity import client_header
 from sqr.constants import API_LEVEL
+from sqr.project import safe_linked_slug
 from sqr.state import as_me, state
 from sqr.ui import fail
 
@@ -72,6 +73,22 @@ def _check_server(base_url: str, *, fresh: bool = False) -> None:
         )
 
 
+PROJECT_GONE = (
+    "This project no longer exists (it was deleted). Run sqr init to link this folder to a project."
+)
+
+
+gone_seen = False  # set when this run was told the linked project was deleted
+
+
+def _is_linked_project_path(path: str) -> bool:
+    """True when `path` is about the project this folder is linked to (a deleted one, here)."""
+    slug = safe_linked_slug()
+    return slug is not None and (
+        path == f"/projects/{slug}" or path.startswith(f"/projects/{slug}/")
+    )
+
+
 class Api:
     def __init__(self, base_url: str, token: str | None, as_me: bool) -> None:
         self.base_url = base_url
@@ -94,6 +111,8 @@ class Api:
         allow: tuple[int, ...] = (),
         fresh: bool = False,
     ) -> httpx.Response:
+        global gone_seen
+        gone_seen = False
         if self.token:
             _check_server(self.base_url, fresh=fresh)
         url = f"{self.base_url}{path}"
@@ -110,10 +129,10 @@ class Api:
         except httpx.HTTPError as e:
             fail(f"Request to {self.base_url} failed: {e.__class__.__name__}.")
         if resp.status_code >= 400 and resp.status_code not in allow:
-            self._raise(resp)
+            self._raise(resp, path)
         return resp
 
-    def _raise(self, resp: httpx.Response) -> None:
+    def _raise(self, resp: httpx.Response, path: str = "") -> None:
         detail = _detail(resp)
         code = resp.status_code
         if code == 401:
@@ -125,6 +144,10 @@ class Api:
             hint = None if self.as_me else "If you meant to do this yourself, add --as-me."
             fail(f"Not allowed: {detail}", hint)
         if code == 404:
+            if detail.startswith("No project '") and _is_linked_project_path(path):
+                global gone_seen
+                gone_seen = True
+                fail(PROJECT_GONE)
             fail(f"Not found: {detail}")
         if code == 409:
             fail(f"Conflict: {detail}")
@@ -154,8 +177,9 @@ class Api:
         resp = self.request("PATCH", path, json=json)
         return resp.json() if resp.content else None
 
-    def delete(self, path: str) -> None:
-        self.request("DELETE", path)
+    def delete(self, path: str) -> Any:
+        resp = self.request("DELETE", path)
+        return resp.json() if resp.content else None
 
 
 def _profile() -> config.Profile:

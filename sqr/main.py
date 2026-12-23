@@ -14,6 +14,7 @@ from sqr.commands import (
     library,
     loop,
     overview,
+    projects,
     proposals,
     questions,
     remind,
@@ -78,6 +79,7 @@ def main(
 for _module in (
     setup,
     spaces,
+    projects,  # project rm
     goals,
     tasks,
     questions,

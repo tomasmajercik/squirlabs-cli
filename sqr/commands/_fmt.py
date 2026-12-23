@@ -142,6 +142,13 @@ def describe_event(event: dict[str, Any]) -> str:
         return f"asked: {_clip(after.get('question_md'))}"
     if kind == "answer":
         return "answered the question"
+    if kind in ("delete", "undo") and (before.get("deleted_at") is None) != (
+        after.get("deleted_at") is None
+    ):
+        verb = "deleted" if kind == "delete" or after.get("deleted_at") else "restored"
+        num = event.get("task_number")
+        title = event.get("task_title") or after.get("title") or before.get("title")
+        return f'{verb} task #{num} "{_clip(title)}"' if num else f'{verb} task "{_clip(title)}"'
     if kind == "undo":
         return "undid an earlier change"
     changes: list[str] = []

@@ -330,6 +330,25 @@ def _stdin_is_tty() -> bool:
         return False
 
 
+def _linked_project_is_gone(link: Path) -> bool:
+    """True only when the server clearly answers 404 for the linked project. Never raises."""
+    try:
+        from sqr.project import read_link
+
+        slug = read_link(link)
+        prof = config.get_profile(state.env)
+        if not prof.agent_token:
+            return False
+        resp = httpx.get(
+            f"{prof.api_url}/projects/{slug}",
+            headers={"Authorization": f"Bearer {prof.agent_token}", **_LEVEL},
+            timeout=api.TIMEOUT,
+        )
+        return resp.status_code == 404 and "No project" in resp.text
+    except Exception:
+        return False
+
+
 def init(
     space: Annotated[
         str | None, typer.Option("--space", help="Space name (created if new).")
@@ -359,6 +378,9 @@ def init(
     """
     interactive = _stdin_is_tty() and not yes
     link = Path.cwd() / LINK_FILE
+    if link.exists() and not force and _linked_project_is_gone(link):
+        console.print("The project this folder was linked to no longer exists; linking again.")
+        force = True
     if link.exists() and not force:
         console.print(f"This folder is already linked ({LINK_FILE} exists).")
         if not interactive:
