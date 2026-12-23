@@ -131,11 +131,13 @@ def apply_block(path: Path, body: str) -> bool:
         new = text[: m.start()] + block + (m.group(1) or "") + text[m.end() :]
     else:
         base = text
-        if base and not base.endswith("\n"):
+        no_final_newline = bool(base) and not base.endswith("\n")
+        if no_final_newline:
             base += eol
         if base:
             base += eol  # one blank line before our block
-        new = base + block + eol
+        # A file that had no final newline gets none: removing the block restores it exactly.
+        new = base + block + ("" if no_final_newline else eol)
     if new == text:
         return False
     write_text(path, new)
@@ -154,7 +156,9 @@ def remove_block(path: Path) -> bool:
     eol = _eol(text)
     before, after = text[: m.start()], text[m.end() :]
     if before.endswith(eol + eol):
-        before = before[: -len(eol)]
+        # Our block was last and had no final newline: the file had none before we came.
+        no_final_newline = not after and m.group(1) is None
+        before = before[: -len(eol) * (2 if no_final_newline else 1)]
     new = before + after
     if not new.strip():
         path.unlink()

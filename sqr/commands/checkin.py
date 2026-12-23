@@ -11,7 +11,7 @@ from typing import Annotated, Any
 import typer
 from rich.text import Text
 
-from sqr import api, checkin_view, claude_session, config, paths, tips
+from sqr import agent_id, api, checkin_view, claude_session, config, paths, tips
 from sqr.commands import _fmt
 from sqr.project import project_root, safe_linked_slug
 from sqr.state import state
@@ -148,7 +148,9 @@ def _resolve(arg: str | None, project_opt: str | None) -> tuple[str, str | None,
 def _context_error(resp: Any, slug: str, ref: str) -> _Message:
     if resp.status_code == 404:
         if ref == "latest":
-            return _Message(f"No saved context in {slug} yet.", "Save one with /checkout.")
+            return _Message(
+                f"No saved context in {slug} yet.", f"Save one with {agent_id.command('checkout')}."
+            )
         return _Message(
             f"No saved context {ref} in {slug}.", "See the ids with `sqr checkin --list`."
         )
@@ -194,7 +196,9 @@ def list_contexts(slug: str, limit: int = LIST_LIMIT) -> None:
     found = _read_client().get(f"/projects/{slug}/sessions", limit=200)
     items = [s for s in found if s.get("short_id")]
     if not items:
-        console.print("No saved contexts for this project yet. Save one with /checkout.")
+        console.print(
+            f"No saved contexts for this project yet. Save one with {agent_id.command('checkout')}."
+        )
         return
     for s in items[:limit]:
         text = str(s.get("summary_md") or s.get("note") or "")

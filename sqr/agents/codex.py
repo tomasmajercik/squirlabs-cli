@@ -28,6 +28,11 @@ NETWORK_NOTE = (
 )
 
 
+def parse_name(command: object) -> str:
+    parsed = install.parse_hook(command)
+    return parsed[0] if parsed else ""
+
+
 def _command(name: str) -> str:
     return install.hook_command(name, "codex")
 
@@ -57,13 +62,16 @@ class CodexAdapter(Adapter):
         return install.parse_hook(command) is not None
 
     def _sync_windows(self, hooks: dict[str, Any]) -> bool:
-        """On Windows Codex runs `commandWindows` when it is there: keep it equal to `command`."""
+        """On Windows Codex runs `commandWindows` when it is there: keep it right."""
         if not paths.is_windows():
             return False
         changed = False
         for _, _, h in jsonhooks.items(hooks):
-            if self._mine(h.get("command")) and h.get("commandWindows") != h["command"]:
-                h["commandWindows"] = h["command"]
+            if not self._mine(h.get("command")):
+                continue
+            want = install.codex_windows_command(str(parse_name(h["command"])))
+            if h.get("commandWindows") != want:
+                h["commandWindows"] = want
                 changed = True
         return changed
 
@@ -143,11 +151,14 @@ class CodexAdapter(Adapter):
         return result
 
     def trust_notes(self, result: Result | None = None) -> list[str]:
-        notes = [
-            "Type /hooks in Codex and trust the sqr hooks (once; again after sqr changes them).",
-            NETWORK_NOTE.format(config=_config_hint(self.home())),
-            "Restart Codex so it loads the hooks.",
-        ]
+        notes = []
+        if result is None or result.anything:
+            notes = [
+                "Restart Codex so it loads the hooks.",
+                "Then type /hooks in Codex and trust the sqr hooks "
+                "(once; again after sqr changes them).",
+                NETWORK_NOTE.format(config=_config_hint(self.home())),
+            ]
         if _hooks_switched_off(self.home() / "config.toml"):
             notes.insert(
                 0,

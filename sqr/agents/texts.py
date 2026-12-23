@@ -4,7 +4,7 @@ rules blocks are derived here."""
 
 from importlib import resources
 
-from sqr.agents.base import LABELS
+from sqr.agents.base import LABELS, command_name
 
 MARKER = "<!-- sqr:managed -->"
 TOML_MARKER = "# sqr:managed"
@@ -51,11 +51,16 @@ def skill_text(name: str) -> str:
         )
         return _skill("checkin", CHECKIN_DESCRIPTION, head + _checkin_rest())
     note = "the text I typed after the command (empty = none)"
-    return _skill("checkout", CHECKOUT_DESCRIPTION, _checkout_rest(note))
+    description = CHECKOUT_DESCRIPTION.replace(" (only when the user asks)", "")
+    return _skill("checkout", description, _checkout_rest(note))
 
 
 def _skill(name: str, description: str, body: str) -> str:
-    return f"---\nname: {name}\ndescription: {description}\n---\n{MARKER}\n{body}"
+    description += ". Use it only when the user types the command; never start it on your own"
+    return (
+        f"---\nname: {name}\ndescription: {description}\ndisable-model-invocation: true\n---\n"
+        f"{MARKER}\n{body}"
+    )
 
 
 def _toml_string(text: str) -> str:
@@ -93,9 +98,7 @@ def _toml_basic(text: str) -> str:
 
 def _spelling(kind: str) -> tuple[str, str]:
     """(check-in command, check-out command) as the user types them in this agent."""
-    if kind == "codex":
-        return "$checkin", "$checkout"
-    return "/checkin", "/checkout"
+    return command_name(kind, "checkin"), command_name(kind, "checkout")
 
 
 def global_block(kind: str) -> str:

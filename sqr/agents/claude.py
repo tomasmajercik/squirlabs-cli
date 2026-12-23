@@ -35,6 +35,8 @@ class ClaudeAdapter(Adapter):
         return install.hook_fragment()
 
     def trust_notes(self, result: Result | None = None) -> list[str]:
+        if result is not None and not result.anything:
+            return []  # nothing changed: nothing to restart
         return ["Restart Claude Code (or start a new session) so it loads the hooks."]
 
     def hook_output(self, event: str, text: str, title: str | None = None) -> str:

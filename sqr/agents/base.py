@@ -16,6 +16,11 @@ LABELS = {
 }
 
 
+def command_name(kind: str, name: str) -> str:
+    """How the user types a sqr command in this agent: `$checkin` in Codex, `/checkin` elsewhere."""
+    return f"{'$' if kind == 'codex' else '/'}{name}"
+
+
 class InstallError(Exception):
     pass
 

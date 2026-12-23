@@ -54,6 +54,17 @@ def _record(cwd: Path, payload: dict[str, Any], **extra: Any) -> None:
     entry["session_id"] = payload.get("session_id")
     entry["agent"] = _AGENT
     entry.update(extra)
+    # Per agent too: another agent starting in the same folder must not overwrite this one's
+    # session id. The top-level fields stay (Claude Code, older versions) and hold the latest.
+    by_agent = entry.get("by_agent")
+    by_agent = by_agent if isinstance(by_agent, dict) else {}
+    mine = by_agent.get(_AGENT)
+    mine = mine if isinstance(mine, dict) else {}
+    mine["session_id"] = payload.get("session_id")
+    mine["transcript_path"] = payload.get("transcript_path")
+    mine.update(extra)
+    by_agent[_AGENT] = mine
+    entry["by_agent"] = by_agent
     state[str(cwd)] = entry
     paths.write_json(paths.state_path(), state)
 

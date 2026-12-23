@@ -82,6 +82,22 @@ def hook_command(name: str, agent: str = "claude", shell: str = "bash") -> str:
     return f"{sqr_command(shell)} hook {name} --agent {agent}"
 
 
+def codex_windows_command(name: str) -> str:
+    """Codex's `commandWindows`. Without a space in the path the plain form works in cmd and
+    PowerShell alike; with one, a double-quoted path would need `&` in PowerShell and fails in
+    cmd, so it goes through `powershell -NoProfile -Command "& '<path>' ..."` (a `'` in the path
+    is doubled)."""
+    plain = hook_command(name, "codex")
+    exe = sqr_path()
+    tail = ""
+    if exe is None:
+        exe, tail = sys.executable, " -m sqr"
+    if not any(c.isspace() for c in exe):
+        return plain
+    quoted = exe.replace("\\", "/").replace("'", "''")
+    return f"powershell -NoProfile -Command \"& '{quoted}'{tail} hook {name} --agent codex\""
+
+
 _HOOK_RE = re.compile(
     r"""^\s*(?:&\s+)?(?P<exe>"[^"]*"|'[^']*'|\S+)(?P<mod>\s+-m\s+sqr)?\s+hook\s+(?P<name>[a-z0-9-]+)"""
     r"""(?:\s+--agent\s+(?P<agent>[a-z]+))?\s*$"""

@@ -65,10 +65,10 @@ def _server_auth(base_url: str) -> str:
     try:
         meta = httpx.get(f"{base_url}/meta", headers=_level(), timeout=api.TIMEOUT).json()
     except (httpx.HTTPError, ValueError):
-        fail(
-            f"Can't reach the server at {base_url}.",
-            "Check the URL (`sqr env`) and that the server is running.",
+        message, hint = agent_id.unreachable(
+            base_url, "Check the URL (`sqr env`) and that the server is running."
         )
+        fail(message, hint)
     auth = meta.get("auth") if isinstance(meta, dict) else None
     return "accounts" if auth == "accounts" else "local"
 
@@ -84,7 +84,8 @@ def _post_json(url: str, body: dict[str, Any]) -> httpx.Response:
     try:
         return httpx.post(url, json=body, headers=_level(), timeout=api.TIMEOUT)
     except httpx.HTTPError:
-        fail(f"Can't reach the server at {url.rsplit('/device', 1)[0]}.")
+        message, hint = agent_id.unreachable(url.rsplit("/device", 1)[0], "")
+        fail(message, hint)
 
 
 def _device_login(env: str, base_url: str, agent: str | None) -> None:
@@ -183,7 +184,11 @@ def _owner_login(env: str, base_url: str, agent: str | None, owner_token: str | 
 def login(
     agent: Annotated[
         str | None,
-        typer.Option("--agent", help="Name for this machine's agent (default: the hostname)."),
+        typer.Option(
+            "--agent",
+            help="Device name for this machine, shown next to the agent kind "
+            "(default: the hostname). It is not the coding agent.",
+        ),
     ] = None,
     url: Annotated[
         str | None, typer.Option("--url", help="API URL; saved on the active env.")
@@ -413,7 +418,7 @@ def init(
     """Link this folder to a project (creating the space and project if needed).
 
     With a terminal, missing values are asked for.
-    Without one (when Claude Code runs it) or with --yes, nothing is asked:
+    Without one (when an agent runs it) or with --yes, nothing is asked:
     a missing space is taken when you have exactly one,
     a missing slug is the folder name, a missing name comes from the slug.
     One command: sqr init --space S --project slug --name "Name" -y

@@ -3,6 +3,7 @@
 
 import contextlib
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,15 @@ class CopilotAdapter(Adapter):
 
     def rules_path(self) -> Path:
         return self.home() / "copilot-instructions.md"
+
+    def _own_skills_root(self) -> Path | None:
+        """$COPILOT_HOME/skills when COPILOT_HOME is set: then Copilot does not read the shared
+        ~/.agents/skills, so it gets its own copy."""
+        return self.home() / "skills" if os.environ.get("COPILOT_HOME") else None
+
+    def _own_skills_current(self) -> bool:
+        root = self._own_skills_root()
+        return root is None or skills.is_current(root)
 
     def hook_fragment(self) -> dict[str, Any]:
         hooks: dict[str, Any] = {}
@@ -77,7 +87,7 @@ class CopilotAdapter(Adapter):
                 return True
             if not files.block_is_current(self.rules_path(), texts.global_block("copilot")):
                 return True
-            return not skills.is_current()
+            return not (skills.is_current() and self._own_skills_current())
         except Exception:  # noqa: BLE001 - the hooks call this: never raise
             return False
 
@@ -93,6 +103,8 @@ class CopilotAdapter(Adapter):
         if files.apply_block(self.rules_path(), texts.global_block("copilot")):
             result.rules.append(self.rules_path())
         skills.write(result)
+        if self._own_skills_root():
+            skills.write(result, self._own_skills_root())
         return result
 
     def uninstall(self) -> Result:
@@ -106,11 +118,15 @@ class CopilotAdapter(Adapter):
             result.rules_removed.append(self.rules_path())
         from sqr.agents import codex
 
+        if self._own_skills_root():
+            skills.remove(result, self._own_skills_root())
         if not codex.ADAPTER.is_installed():
             skills.remove(result)
         return result
 
     def trust_notes(self, result: Result | None = None) -> list[str]:
+        if result is not None and not result.anything:
+            return []
         return ["Restart Copilot CLI (it loads hooks at startup). Nothing to approve."]
 
     def hook_output(self, event: str, text: str, title: str | None = None) -> str:

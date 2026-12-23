@@ -11,10 +11,11 @@ import typer
 from rich.markup import escape
 
 from sqr import agent_id, api, claude_session, paths, project, tips
+from sqr.agents.base import LABELS
 from sqr.clean import clean
 from sqr.ui import console, err_console, fail, ok
 
-PICK_UP = "Pick it up in a new session with /checkin, or run `sqr checkin {h} --open`."
+PICK_UP = "Pick it up in a new session with {cmd}, or run `sqr checkin {h} --open`."
 
 
 def _root_and_cwd() -> tuple[Path, Path]:
@@ -45,7 +46,10 @@ def _start(session_id: int, root: Path, short_id: str | None) -> None:
     log = checkout.spawn_worker(session_id, checkout.active_env(), root)
     ok("Stashed. Squirreling it away in the background.")
     if short_id:
-        console.print(f"  Saved as {short_id}. " + escape(PICK_UP.format(h=short_id)))
+        console.print(
+            f"  Saved as {short_id}. "
+            + escape(PICK_UP.format(cmd=agent_id.command("checkin"), h=short_id))
+        )
     console.print(f"  [dim]session #{session_id} · log: {escape(str(log))}[/dim]", soft_wrap=True)
 
 
@@ -129,7 +133,11 @@ def save_context(slug: str, note: str, text: str, *, strict: bool) -> None:
     claude_session.note_saved(sid, short_id)
     claude_session.prune()
     if short_id:
-        ok(f"Saved {short_id}. " + escape(PICK_UP.format(h=short_id)), soft_wrap=True)
+        ok(
+            f"Saved {short_id}. "
+            + escape(PICK_UP.format(cmd=agent_id.command("checkin"), h=short_id)),
+            soft_wrap=True,
+        )
     else:
         ok("Saved.")
     if strict and other:
@@ -159,9 +167,9 @@ def checkout_cmd(
     caller = agent_id.detect()
     if caller in ("codex", "gemini", "copilot"):
         # The background check-out runs `claude -p`: it is for Claude Code only.
-        spell = "$checkout" if caller == "codex" else "/checkout"
+        spell = agent_id.command("checkout")
         fail(
-            f"The background check-out works only with Claude Code (you are in {caller}).",
+            f"The background check-out works only with Claude Code (you are in {LABELS[caller]}).",
             f"Type {spell}: the agent writes the context and saves it with `sqr checkout --stdin`.",
         )
     root, cwd = _root_and_cwd()
@@ -235,7 +243,7 @@ def handoff(
     """Old name of check-out and check-in; kept so old habits keep working."""
     err_console.print(
         "[dim]sqr handoff is now `sqr checkout --stdin`, `sqr checkin <hash>` and "
-        "`sqr checkout` + `/checkin`.[/dim]"
+        "`sqr checkout` + `" + agent_id.command("checkin") + "`.[/dim]"
     )
     if action in ("pull", "show"):
         from sqr.commands import checkin

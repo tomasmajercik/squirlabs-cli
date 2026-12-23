@@ -191,9 +191,10 @@ def show(task_ref: TaskArg, project: ProjectOpt = None) -> None:
     console.print("[bold]History[/bold]  [dim](undo with `sqr undo <event>`)[/dim]")
     if not events:
         console.print("  [dim]no events[/dim]")
+    width = max([12, *(len(_fmt.who(e)) for e in events)])
     for e in events:
         line = (
-            f"  [cyan]{e['id']:>4}[/cyan]  {e['kind']:<7} {_fmt.who(e):<12} "
+            f"  [cyan]{e['id']:>4}[/cyan]  {e['kind']:<7} {_fmt.who(e):<{width}} "
             f"[dim]{_fmt.when(e.get('created_at'))}[/dim]  "
         )
         console.print(line, end="")

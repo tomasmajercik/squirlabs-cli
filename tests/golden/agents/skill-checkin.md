@@ -1,6 +1,7 @@
 ---
 name: checkin
-description: Check in on this project with sqr (last time, questions, next step)
+description: Check in on this project with sqr (last time, questions, next step). Use it only when the user types the command; never start it on your own
+disable-model-invocation: true
 ---
 <!-- sqr:managed -->
 Run `sqr checkin --md` in the shell, adding the hash if I typed one after the command (for example `sqr checkin --md a1b2c3d`). Read the whole output; it is the current check-in for this project.

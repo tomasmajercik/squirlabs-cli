@@ -8,7 +8,7 @@ from typing import Annotated
 import typer
 from rich.markup import escape
 
-from sqr import agents, api, install, localtime, paths
+from sqr import agent_id, agents, api, install, localtime, paths
 from sqr.agents.base import Adapter, Detection, InstallError, Result
 from sqr.project import resolve_slug
 from sqr.ui import console, err_console, fail, ok
@@ -54,7 +54,8 @@ def _report_old_commands(result: Result) -> None:
     for old, new in result.renamed:
         console.print(
             f"[yellow]![/yellow] /{old.stem} was edited, so it was kept as {escape(_tilde(new))}. "
-            "The command is gone; use /checkout and /checkin.",
+            "The command is gone; use "
+            f"{agent_id.command('checkout')} and {agent_id.command('checkin')}.",
             soft_wrap=True,
         )
 
@@ -152,7 +153,7 @@ def _choose(
     if pick is None:
         pick = next((a for a in seen if a.kind == "claude"), None)
     chosen = [pick] if pick else (seen or adapters[:1])
-    for other in (a for a in seen if a not in chosen):
+    for other in (a for a in seen if a not in chosen and not a.is_installed()):
         console.print(
             f"[dim]{other.label} is here too. Add it with: sqr install --agent {other.kind}[/dim]",
             soft_wrap=True,

@@ -1,6 +1,7 @@
 """Gemini CLI: hooks under `hooks` in ~/.gemini/settings.json (timeouts in milliseconds), commands
 in ~/.gemini/commands/*.toml, rules in ~/.gemini/GEMINI.md. Hooks run in PowerShell on Windows."""
 
+import contextlib
 import json
 from pathlib import Path
 from typing import Any
@@ -204,10 +205,14 @@ class GeminiAdapter(Adapter):
                 continue
             target.unlink()
             result.removed.append(target)
+        with contextlib.suppress(OSError):
+            self.command_path("checkin").parent.rmdir()  # only when empty
         return result
 
     def trust_notes(self, result: Result | None = None) -> list[str]:
-        return [TRUST_NOTE, "Restart Gemini CLI so it loads the hooks."]
+        if result is not None and not result.anything:
+            return []
+        return ["Restart Gemini CLI so it loads the hooks.", TRUST_NOTE]
 
     def hook_output(self, event: str, text: str, title: str | None = None) -> str:
         doc = {"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}

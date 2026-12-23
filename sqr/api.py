@@ -136,10 +136,10 @@ class Api:
             )
         except (httpx.ConnectError, httpx.ConnectTimeout):
             port = httpx.URL(self.base_url).port or 8000
-            fail(
-                f"Can't reach the server at {self.base_url}.",
-                f"Is it running? (cd server && uvicorn app.main:app --port {port})",
+            message, hint = agent_id.unreachable(
+                self.base_url, f"Is it running? (cd server && uvicorn app.main:app --port {port})"
             )
+            fail(message, hint)
         except httpx.HTTPError as e:
             fail(f"Request to {self.base_url} failed: {e.__class__.__name__}.")
         if resp.status_code >= 400 and resp.status_code not in allow:

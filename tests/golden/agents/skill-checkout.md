@@ -1,6 +1,7 @@
 ---
 name: checkout
-description: Check out of this project with sqr, saving where we stopped (only when the user asks)
+description: Check out of this project with sqr, saving where we stopped. Use it only when the user types the command; never start it on your own
+disable-model-invocation: true
 ---
 <!-- sqr:managed -->
 Save where we stopped, so a fresh session (today or next month) can continue without this

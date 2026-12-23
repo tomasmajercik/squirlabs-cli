@@ -64,6 +64,7 @@ def test_golden_codex(run: Run, fake_sqr: Path) -> None:
     golden("codex-AGENTS.md", (codex_dir() / "AGENTS.md").read_text(), fake_sqr)
     golden("skill-checkin.md", skills.skill_file("checkin").read_text(), fake_sqr)
     golden("skill-checkout.md", skills.skill_file("checkout").read_text(), fake_sqr)
+    golden("skill-openai.yaml", skills.yaml_file("checkin").read_text(), fake_sqr)
 
 
 def test_golden_gemini(run: Run, fake_sqr: Path) -> None:
@@ -106,7 +107,8 @@ def test_skill_front_matter_is_plain_yaml() -> None:
         lines = head.strip().splitlines()
         assert lines[0] == f"name: {name}"
         assert lines[1].startswith("description: ") and ": " not in lines[1][len("description: ") :]
-        assert len(lines) == 2
+        assert lines[2] == "disable-model-invocation: true"
+        assert len(lines) == 3
 
 
 def test_gemini_toml_parses_and_keeps_the_text() -> None:
@@ -221,7 +223,7 @@ def test_codex_hook_entry_fields(run: Run, fake_sqr: Path) -> None:
 def test_codex_trust_notes_and_features_off(run: Run) -> None:
     r = run("install", "--agent", "codex")
     out = " ".join(r.stdout.split())
-    assert "Type /hooks in Codex and trust the sqr hooks" in out
+    assert "Then type /hooks in Codex and trust the sqr hooks" in out
     assert "network_access = true" in out and "[sandbox_workspace_write]" in out
     assert "Restart Codex" in out and "switched off" not in out
     (codex_dir() / "config.toml").write_text("[features]\nhooks = false\n")
@@ -631,22 +633,38 @@ def windows(monkeypatch: pytest.MonkeyPatch) -> Callable[[str], None]:
 
 
 @pytest.mark.parametrize(
-    ("exe", "plain", "ps"),
+    ("exe", "plain", "ps", "cw"),
     [
         (
             "C:\\Users\\me\\.local\\bin\\sqr.exe",
             "C:/Users/me/.local/bin/sqr.exe",
             "C:/Users/me/.local/bin/sqr.exe",
+            "C:/Users/me/.local/bin/sqr.exe hook session-start --agent codex",
         ),
         (
             "C:\\Program Files\\sqr\\sqr.exe",
             '"C:/Program Files/sqr/sqr.exe"',
             '& "C:/Program Files/sqr/sqr.exe"',
+            "powershell -NoProfile -Command "
+            "\"& 'C:/Program Files/sqr/sqr.exe' hook session-start --agent codex\"",
+        ),
+        (
+            "C:\\Users\\O'Neil\\sqr.exe",
+            "C:/Users/O'Neil/sqr.exe",
+            "C:/Users/O'Neil/sqr.exe",
+            "C:/Users/O'Neil/sqr.exe hook session-start --agent codex",
+        ),
+        (
+            "C:\\Users\\O'Neil jr\\sqr.exe",
+            '"C:/Users/O\'Neil jr/sqr.exe"',
+            '& "C:/Users/O\'Neil jr/sqr.exe"',
+            "powershell -NoProfile -Command "
+            "\"& 'C:/Users/O''Neil jr/sqr.exe' hook session-start --agent codex\"",
         ),
     ],
 )
 def test_windows_command_strings(
-    windows: Callable[[str], None], exe: str, plain: str, ps: str
+    windows: Callable[[str], None], exe: str, plain: str, ps: str, cw: str
 ) -> None:
     windows(exe)
     assert install.hook_command("session-start") == f"{plain} hook session-start --agent claude"
@@ -655,7 +673,7 @@ def test_windows_command_strings(
         "command": f"{plain} hook session-start --agent codex",
         "timeout": 10,
         "additionalContextLimit": 0,
-        "commandWindows": f"{plain} hook session-start --agent codex",
+        "commandWindows": cw,
     }
     g = gemini.ADAPTER.hook_fragment()["hooks"]["SessionEnd"][0]["hooks"][0]
     assert g["command"] == f"{ps} hook session-end --agent gemini"

@@ -36,8 +36,12 @@ def _recent_start(
             entry = state.get(str(folder))
             if not isinstance(entry, dict) or entry.get("agent") not in REAL_KINDS:
                 continue
-            if agent is not None and entry.get("agent") != agent:
-                continue
+            if agent is not None:
+                mine = (entry.get("by_agent") or {}).get(agent)
+                if isinstance(mine, dict):
+                    entry = {**mine, "agent": agent}  # this agent's own record
+                elif entry.get("agent") != agent:
+                    continue
             raw = entry.get("started_at")
             when = datetime.fromisoformat(raw) if isinstance(raw, str) else None
             if when is None or now - when > RECENT:
@@ -66,6 +70,38 @@ def detect(cwd: Path | None = None) -> str:
         return "claude"
     recent = _recent_start(cwd)
     return recent[0] if recent else "unknown"
+
+
+def command(name: str) -> str:
+    """`/checkin` or, in Codex, `$checkin`: how the calling agent's user types it."""
+    from sqr.agents.base import command_name
+
+    try:
+        return command_name(detect(), name)
+    except Exception:  # noqa: BLE001
+        return f"/{name}"
+
+
+def codex_network_blocked() -> bool:
+    """True inside Codex's sandbox when it has the network switched off."""
+    return _flag("CODEX_SANDBOX_NETWORK_DISABLED") or _set("CODEX_SANDBOX")
+
+
+CODEX_NETWORK_HINT = (
+    "Codex blocks network access for this command. Approve the `sqr` command when Codex asks, "
+    "or add this to ~/.codex/config.toml: \\[sandbox_workspace_write] network_access = true"
+)
+
+
+def unreachable(base_url: str, hint: str) -> tuple[str, str]:
+    """(message, hint) for a connection error: in Codex's network-off sandbox say what to do
+    there, elsewhere say the server can't be reached."""
+    try:
+        if codex_network_blocked():
+            return CODEX_NETWORK_HINT, ""
+    except Exception:  # noqa: BLE001
+        pass
+    return f"Can't reach the server at {base_url}.", hint
 
 
 def header_kind() -> str:

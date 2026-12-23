@@ -9,7 +9,7 @@ from rich.padding import Padding
 from rich.table import Table
 from rich.text import Text
 
-from sqr import config
+from sqr import agent_id, config
 from sqr.commands import _fmt
 
 MAX_EVENTS = 20
@@ -546,7 +546,7 @@ def render_md(
         if ctx.get("newer") and len(contexts) == 1:
             n = ctx["newer"]
             out += f"\nNote: {n} newer saved context{'s' if n != 1 else ''} exist."
-            out += " `/checkin` loads the newest.\n"
+            out += f" `{agent_id.command('checkin')}` loads the newest.\n"
     if contexts:
         stale = stale_next_line(contexts[-1])
         if stale:
@@ -560,7 +560,7 @@ def render_md(
             if m.get("parallel"):
                 out += " · saved in parallel by another session"
             out += f": {first}\n" if first else "\n"
-        out += "Load one with `/checkin <hash>`.\n"
+        out += f"Load one with `{agent_id.command('checkin')} <hash>`.\n"
     if processing and contexts:
         out += "\nA check-out is still processing; check in again in a minute.\n"
     return out
