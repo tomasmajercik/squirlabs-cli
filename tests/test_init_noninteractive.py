@@ -22,6 +22,7 @@ def _mock(respx_mock: respx.MockRouter, spaces: list[dict]) -> respx.Route:
     respx_mock.get(f"{API_URL}/projects", params={"space_id": "4"}).mock(
         return_value=httpx.Response(200, json=[])
     )
+    respx_mock.get(f"{API_URL}/projects").mock(return_value=httpx.Response(200, json=[]))
     return respx_mock.post(f"{API_URL}/projects").mock(
         return_value=httpx.Response(201, json={"id": 1, "slug": "x", "name": "X"})
     )

@@ -388,6 +388,16 @@ def _maybe_agents_md(root: Path, flag: bool | None, interactive: bool) -> None:
         console.print(f"[yellow]![/yellow] Could not write {projectmd.FILE_NAME}.")
 
 
+def _shared_projects(client: api.Api) -> list[dict[str, Any]]:
+    """Projects other people shared with the caller (none on a server without sharing)."""
+    found: list[dict[str, Any]] = client.get("/projects")
+    return [p for p in found if p.get("my_role") in ("editor", "viewer")]
+
+
+def _shared_label(p: dict[str, Any]) -> str:
+    return f"{p['slug']} (shared by {p.get('owner_name') or '?'}, {p['my_role']})"
+
+
 def init(
     space: Annotated[
         str | None, typer.Option("--space", help="Space name (created if new).")
@@ -459,12 +469,16 @@ def init(
         ok(f"Space '{match['name']}' created.")
 
     projects: list[dict[str, Any]] = client.get("/projects", space_id=match["id"])
+    shared = _shared_projects(client) if interactive else []
     if project is None:
         default_slug = slugify(Path.cwd().name)
         if interactive:
             known = ", ".join(p["slug"] for p in projects)
             if known:
                 console.print(f"Projects in {escape(match['name'])}: {escape(known)}")
+            if shared:
+                listed = ", ".join(_shared_label(p) for p in shared)
+                console.print(f"Shared with you: {escape(listed)}")
             project = str(typer.prompt("Project slug", default=default_slug))
         else:
             project = default_slug
@@ -472,6 +486,11 @@ def init(
                 f"Project slug: {escape(project)} (default from the folder name; use --project)"
             )
     existing = next((p for p in projects if p["slug"] == project), None)
+    if existing is None:
+        shared = shared or _shared_projects(client)
+        existing = next((p for p in shared if p["slug"] == project), None)
+        if existing is not None:
+            console.print(f"Project '{escape(project)}' is shared with you; linking to it.")
     if existing is None:
         default_name = project.replace("-", " ").title()
         if name:

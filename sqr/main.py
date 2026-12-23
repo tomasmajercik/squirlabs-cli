@@ -19,6 +19,7 @@ from sqr.commands import (
     questions,
     remind,
     setup,
+    share,
     spaces,
     tasks,
     undo,
@@ -78,6 +79,7 @@ def main(
 
 for _module in (
     setup,
+    share,
     spaces,
     projects,  # project rm
     goals,

@@ -155,8 +155,9 @@ class Api:
                 "Run `sqr login` for this env.",
             )
         if code == 403:
-            hint = None if self.as_me else "If you meant to do this yourself, add --as-me."
-            fail(f"Not allowed: {detail}", hint)
+            self._raise_forbidden(resp, detail, path)
+        if code in (404, 405) and detail in ("Not Found", "Method Not Allowed"):
+            fail("This needs a 0.3.0 server.", "Ask the server's owner to update it.")
         if code == 404:
             if detail.startswith("No project '") and _is_linked_project_path(path):
                 global gone_seen
@@ -174,6 +175,36 @@ class Api:
         if code == 429:
             fail_rate_limited(resp)
         fail(f"Server error {code}: {detail}")
+
+    def _owner_name(self, path: str) -> str | None:
+        """The owner of the project this path is about (best effort, for a 403 message)."""
+        parts = path.split("/")
+        slug = parts[2] if len(parts) > 2 and parts[1] == "projects" else safe_linked_slug()
+        if not slug:
+            return None
+        try:
+            resp = httpx.get(
+                f"{self.base_url}/projects/{slug}", headers=self._headers(), timeout=TIMEOUT
+            )
+            name = resp.json().get("owner_name") if resp.status_code == 200 else None
+        except (httpx.HTTPError, ValueError, AttributeError):
+            return None
+        return str(name) if name else None
+
+    def _raise_forbidden(self, resp: httpx.Response, detail: str, path: str) -> NoReturn:
+        code = resp.headers.get("X-Sqr-Code")
+        if code == "viewer":
+            fail("You can only view this project.")
+        if code == "approval_required":
+            fail(
+                f"Not allowed: {detail}",
+                "Propose it instead: sqr propose --help (the owner decides).",
+            )
+        if code == "owner_only":
+            name = self._owner_name(path)
+            fail(f"Only the owner ({name}) can do this." if name else "Only the owner can do this.")
+        hint = None if self.as_me else "If you meant to do this yourself, add --as-me."
+        fail(f"Not allowed: {detail}", hint)
 
     def get(self, path: str, **params: Any) -> Any:
         clean = {k: v for k, v in params.items() if v is not None}

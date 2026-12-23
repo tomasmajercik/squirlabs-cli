@@ -7,7 +7,7 @@ from rich.markup import escape
 from typer.core import TyperGroup
 
 from sqr import api, numbers
-from sqr.commands import _fmt
+from sqr.commands import _collab, _fmt
 from sqr.project import resolve_slug
 from sqr.ui import console, edit_text, ok
 
@@ -102,6 +102,10 @@ def sub_add(
     ] = None,
     start: Annotated[bool, typer.Option("--start", help="Make it the active goal.")] = False,
     due: Annotated[str | None, typer.Option("--due", help="Deadline, YYYY-MM-DD.")] = None,
+    for_: Annotated[
+        str | None,
+        typer.Option("--for", help="Who is responsible (e-mail, name or me; shared projects)."),
+    ] = None,
     project: ProjectOpt = None,
 ) -> None:
     """Add a goal (owner only)."""
@@ -113,7 +117,12 @@ def sub_add(
     if due is not None:
         body["due_on"] = _fmt.parse_date(due)
     slug = resolve_slug(project)
-    sub = api.client().post(f"/projects/{slug}/subgoals", body)
+    client = api.client()
+    if for_ is not None:
+        body["responsible_user_id"] = _collab.person(client, slug, for_)["user_id"]
+    sub = client.post(f"/projects/{slug}/subgoals", body)
+    if _collab.pending(sub):
+        return
     ok(f"Goal {sub['number']} added{' and active' if start else ''}.")
 
 
@@ -122,6 +131,23 @@ def _patch(sub_ref: str, project: str | None, body: dict[str, Any]) -> dict[str,
     client = api.client()
     found = numbers.subgoal(client, slug, sub_ref)
     return client.patch(f"/subgoals/{found['id']}", body)  # type: ignore[no-any-return]
+
+
+@sub_app.command("owner")
+def sub_owner(
+    sub_ref: SubArg,
+    who: Annotated[str, typer.Argument(help="E-mail, name or `me`.")],
+    project: ProjectOpt = None,
+) -> None:
+    """Set who is responsible for a goal (shared projects; goal writes may be owner only)."""
+    slug = resolve_slug(project)
+    client = api.client()
+    found = numbers.subgoal(client, slug, sub_ref)
+    chosen = _collab.person(client, slug, who)
+    sub = client.patch(f"/subgoals/{found['id']}", {"responsible_user_id": chosen["user_id"]})
+    if _collab.pending(sub):
+        return
+    ok(f"Goal {found['number']} is now {chosen['name']}'s.")
 
 
 @sub_app.command("start")

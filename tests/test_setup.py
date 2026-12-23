@@ -134,6 +134,7 @@ def test_init_non_interactive_creates_space_and_project(
     respx_mock.get(f"{API_URL}/projects", params={"space_id": "4"}).mock(
         return_value=httpx.Response(200, json=[])
     )
+    respx_mock.get(f"{API_URL}/projects").mock(return_value=httpx.Response(200, json=[]))
     proj_route = respx_mock.post(f"{API_URL}/projects").mock(
         return_value=httpx.Response(201, json={"id": 1, "slug": "maths", "name": "Maths"})
     )
@@ -161,6 +162,7 @@ def test_init_interactive_links_existing_project(
     respx_mock.get(f"{API_URL}/projects", params={"space_id": "4"}).mock(
         return_value=httpx.Response(200, json=[{"id": 1, "slug": "maths", "name": "Maths"}])
     )
+    respx_mock.get(f"{API_URL}/projects").mock(return_value=httpx.Response(200, json=[]))
     monkeypatch.setattr(setup_cmd, "_stdin_is_tty", lambda: True)
     result = run("init", input="school\nmaths\ny\n")
     assert result.exit_code == 0, result.stderr
@@ -196,6 +198,7 @@ def test_init_force_overwrites(
     respx_mock.get(f"{API_URL}/projects", params={"space_id": "4"}).mock(
         return_value=httpx.Response(200, json=[{"id": 1, "slug": "maths", "name": "Maths"}])
     )
+    respx_mock.get(f"{API_URL}/projects").mock(return_value=httpx.Response(200, json=[]))
     result = run("init", "--space", "School", "--project", "maths", "--force")
     assert result.exit_code == 0, result.stderr
     assert tomllib.loads((home / ".sqr").read_text()) == {"project": "maths"}
@@ -211,6 +214,7 @@ def test_init_prints_goals_url(
     respx_mock.get(f"{API_URL}/projects", params={"space_id": "4"}).mock(
         return_value=httpx.Response(200, json=[{"id": 1, "slug": "maths", "name": "Maths"}])
     )
+    respx_mock.get(f"{API_URL}/projects").mock(return_value=httpx.Response(200, json=[]))
     monkeypatch.delenv("SQR_CONSOLE_URL", raising=False)
     r = run("init", "--space", "School", "--project", "maths")
     assert r.exit_code == 0, r.stderr

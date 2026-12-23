@@ -38,6 +38,8 @@ def session_when(session: dict[str, Any]) -> str:
 
 def last_time_header(session: dict[str, Any]) -> str:
     bits = [session_when(session)]
+    if session.get("mine") is False and session.get("user_name"):
+        bits.append(str(session["user_name"]))  # a colleague's session: the human first
     if session.get("agent_name"):
         bits.append(session["agent_name"])
     return ", ".join(bits)
@@ -46,6 +48,8 @@ def last_time_header(session: dict[str, Any]) -> str:
 def _session_line(s: dict[str, Any]) -> str:
     # The hash: with two sessions at once, /checkin loads only the newer one by itself.
     bits = [" ".join(str(x) for x in (s.get("short_id"), session_when(s)) if x)]
+    if s.get("mine") is False and s.get("user_name"):
+        bits.append(str(s["user_name"]))
     if s.get("agent_name"):
         bits.append(str(s["agent_name"]))
     line = " · ".join(bits)
@@ -239,6 +243,97 @@ def reminder_lines(data: dict[str, Any]) -> list[str]:
     return [*lines, "Mark one done: sqr remind done <n>"]
 
 
+# --- Team (0.3.0, #41) ---------------------------------------------------------------------------
+
+MAX_TEAM_PEOPLE = 3
+MAX_TEAM_READY = 2
+MAX_TEAM_DONT_TOUCH = 2
+
+
+def _nums(refs: list[dict[str, Any]], limit: int = 4) -> str:
+    out = [f"#{r.get('number') or r.get('id')}" for r in refs[:limit]]
+    if len(refs) > limit:
+        out.append(f"+{len(refs) - limit} more")
+    return ", ".join(out)
+
+
+def _quote(text: str | None, n: int = 100) -> str:
+    one = " ".join((text or "").split())
+    return one if len(one) <= n else one[: n - 1].rstrip() + "…"
+
+
+def team_lines(
+    team: dict[str, Any] | None,
+    project: dict[str, Any] | None = None,
+    max_people: int | None = None,
+) -> list[str]:
+    """The TEAM section as plain lines (no heading). Empty when the project is not shared (`team`
+    is None) or when there is nothing to say. `max_people` caps the people (rest: `sqr team`)."""
+    if not team:
+        return []
+    lines: list[str] = []
+    people = [p for p in team.get("people") or []]
+    shown = people if max_people is None else people[:max_people]
+    for p in shown:
+        parts: list[str] = []
+        if p.get("done"):
+            parts.append("done " + _nums(p["done"]))
+        if p.get("answers"):
+            parts.append("answered " + _nums([a["task"] for a in p["answers"]], 3))
+        for rc in (p.get("rule_changes") or [])[:2]:
+            what = {"create": "added", "delete": "removed"}.get(rc.get("change"), "changed")
+            num = f" {rc['number']}" if rc.get("number") is not None else ""
+            parts.append(f'{what} {rc.get("kind", "rule")}{num} "{_quote(rc.get("title"), 40)}"')
+        if p.get("for_team"):
+            parts.append(f'for the team: "{_quote(p["for_team"])}"')
+        if not parts:
+            continue
+        agents = f" ({', '.join(p['agents'])})" if p.get("agents") else ""
+        lines.append(f"{p.get('name', '?')}{agents}: " + "; ".join(parts))
+    if max_people is not None and len(people) > len(shown):
+        lines.append(f"+{len(people) - len(shown)} more: sqr team")
+    ready = team.get("unblocked") or []
+    for u in ready[:MAX_TEAM_READY]:
+        waited = f"#{u['waited_on'].get('number')}" + (f" ({u['by']})" if u.get("by") else "")
+        lines.append(f"Ready now: #{u['task'].get('number')} ({waited} is done)")
+    if len(ready) > MAX_TEAM_READY:
+        lines.append(f"+{len(ready) - MAX_TEAM_READY} more ready: sqr team")
+    dont = team.get("dont_touch") or []
+    for d in dont[:MAX_TEAM_DONT_TOUCH]:
+        files = ", ".join((d.get("files") or [])[:4]) or "(no files listed)"
+        lines.append(f"Don't touch: {files} (#{d['task'].get('number')}, {d.get('person')})")
+    if len(dont) > MAX_TEAM_DONT_TOUCH:
+        lines.append(f"+{len(dont) - MAX_TEAM_DONT_TOUCH} more: sqr team")
+    pending = int(team.get("pending_approval") or 0)
+    if pending:
+        proj = project or {}
+        who = (
+            "your"
+            if proj.get("my_role", "owner") == "owner"
+            else f"{proj.get('owner_name') or 'the owner'}'s"
+        )
+        lines.append(f"{pending} change{'s' if pending != 1 else ''} wait for {who} approval")
+    return lines
+
+
+def team_context_lines(items: list[dict[str, Any]] | None) -> list[str]:
+    """Colleagues' newer saved contexts as one summary line each (not loaded)."""
+    out: list[str] = []
+    for c in items or []:
+        who = c.get("user_name") or "a colleague"
+        agent = f" ({c['agent_name']})" if c.get("agent_name") else ""
+        when = _fmt.parse_time(c.get("created_at"))
+        day = when.astimezone().strftime("%d %b") if when else "?"
+        text = f"{c.get('short_id') or '?'} {who}{agent}, {day}"
+        if c.get("first_sentence"):
+            text += f": {_quote(c['first_sentence'], 140)}"
+        if c.get("for_team"):
+            stop = "" if text.endswith((".", "!", "?")) else "."
+            text += f'{stop} For the team: "{_quote(c["for_team"])}"'
+        out.append(text)
+    return out
+
+
 def render_screen(data: dict[str, Any]) -> list[RenderableType]:
     """The sections of SPEC 6.2 (without the header and the action prompt)."""
     out: list[RenderableType] = []
@@ -307,6 +402,11 @@ def render_screen(data: dict[str, Any]) -> list[RenderableType]:
     else:
         out.append(Text("AGENT DID  nothing since your last visit", style="dim"))
     out.append(Text(""))
+    team = team_lines(data.get("team"), data.get("project"), MAX_TEAM_PEOPLE)
+    if team:
+        out.append(Text("TEAM", style="bold"))
+        out += [Text(f"  {x}") for x in team]
+        out.append(Text(""))
 
     questions, proposals = data.get("questions", []), sort_proposals(data.get("proposals", []))
     if questions or proposals:
@@ -365,7 +465,12 @@ def next_title(nxt: dict[str, Any]) -> str:
 
 def context_header(ctx: dict[str, Any]) -> str:
     bits = [f"Saved context {ctx.get('short_id', '?')}", _fmt.when(ctx.get("created_at"))]
-    bits.append(str(ctx.get("agent_name") or "you"))
+    if ctx.get("mine") is False and ctx.get("user_name"):
+        bits.append(f"Saved by {ctx['user_name']}")
+        if ctx.get("agent_name"):
+            bits.append(str(ctx["agent_name"]))
+    else:
+        bits.append(str(ctx.get("agent_name") or "you"))
     return " · ".join(bits)
 
 
@@ -430,6 +535,7 @@ def render_md(
     contexts: list[dict[str, Any]] | None = None,
     more: list[dict[str, Any]] | None = None,
     processing: int = 0,
+    team_contexts: list[dict[str, Any]] | None = None,
 ) -> str:
     """The check-in as Markdown (with numbers so Claude can act on it), then saved contexts.
 
@@ -489,6 +595,10 @@ def render_md(
         ]
     else:
         lines.append("- Nothing.")
+    team = team_lines(data.get("team"), proj)
+    if team:
+        lines += ["", "## Team (what your colleagues did since your last visit)"]
+        lines += [f"- {x}" for x in team]
     lines += ["", "## Questions"]
     questions = data.get("questions", [])
     if questions:
@@ -561,6 +671,11 @@ def render_md(
                 out += " · saved in parallel by another session"
             out += f": {first}\n" if first else "\n"
         out += f"Load one with `{agent_id.command('checkin')} <hash>`.\n"
+    colleagues = team_context_lines(team_contexts)
+    if colleagues:
+        out += "\nTeam contexts (not loaded; summaries only):\n"
+        out += "".join(f"- {x}\n" for x in colleagues)
+        out += f"Load one in full: `{agent_id.command('checkin')} <hash>`\n"
     if processing and contexts:
         out += "\nA check-out is still processing; check in again in a minute.\n"
     return out

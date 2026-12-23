@@ -224,8 +224,8 @@ def checkout_sections(s: dict[str, Any]) -> str:
 
 def _load_new_contexts(
     client: api.Api, slug: str, sid: str | None
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int, str | None]:
-    """(contexts, more, processing, newest) for a plain /checkin (#130).
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int, str | None, list[dict[str, Any]]]:
+    """(contexts, more, processing, newest, team) for a plain /checkin (#130).
 
     - Not pulled yet (a fresh session, or a record that has `pulled` = false): ask for the newest
       context without `have` and `base`. A session that has it already stays quiet.
@@ -248,6 +248,8 @@ def _load_new_contexts(
     items = list(found.get("items") or [])
     more = list(found.get("more") or [])
     processing = int(found.get("processing") or 0)
+    # Colleagues' contexts are summaries: never put into `have` (only a full load is).
+    team = list(found.get("team") or [])
     newest: str | None = None
     if first:
         raw = [c.get("short_id") for c in [*more, *items] if c.get("short_id")]
@@ -255,7 +257,7 @@ def _load_new_contexts(
         newest = str(raw[-1]) if raw else "none"
         items = [c for c in items if str(c.get("short_id")) not in have]
         more = [c for c in more if str(c.get("short_id")) not in have]
-    return items, more, processing, newest
+    return items, more, processing, newest, team
 
 
 def _run_md(arg: str | None, project_opt: str | None, session: str | None) -> None:
@@ -266,16 +268,17 @@ def _run_md(arg: str | None, project_opt: str | None, session: str | None) -> No
     contexts: list[dict[str, Any]] = []
     more: list[dict[str, Any]] = []
     processing = 0
+    team_ctx: list[dict[str, Any]] = []
     if ref:
         slug, ctx = _fetch_context(client, slug, ref, fallback)
         if ctx is not None:
             contexts = [ctx]  # exactly this one, even if the session has it already
     newest: str | None = None
     if not contexts:
-        contexts, more, processing, newest = _load_new_contexts(client, slug, sid)
+        contexts, more, processing, newest, team_ctx = _load_new_contexts(client, slug, sid)
     data = client.get(f"/projects/{slug}/checkin")
     _add_due_reminders(client, slug, data)
-    sys.stdout.write(checkin_view.render_md(data, slug, contexts, more, processing))
+    sys.stdout.write(checkin_view.render_md(data, slug, contexts, more, processing, team_ctx))
     sys.stdout.flush()
     # Items AND `more` go into `have`, so nothing is listed twice.
     claude_session.add_have(

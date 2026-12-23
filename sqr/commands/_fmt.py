@@ -37,6 +37,15 @@ def parse_assignee(raw: str) -> str:
     return key
 
 
+def for_kind(raw: str) -> str:
+    """What `--for <value>` means: `assignee` (anyone/agent/human/you), `inherit` (clear the
+    responsible person of a task) or `person` (someone in the project)."""
+    key = raw.strip().lower()
+    if key in (*ASSIGNEES, "you"):
+        return "assignee"
+    return "inherit" if key == "inherit" else "person"
+
+
 def parse_date(raw: str) -> str:
     """A date as YYYY-MM-DD (nothing else)."""
     text = raw.strip()
@@ -120,10 +129,14 @@ def when(value: str | None) -> str:
     return dt.astimezone().strftime("%Y-%m-%d %H:%M") if dt else "?"
 
 
-def who(event: dict[str, Any]) -> str:
+def who(event: dict[str, Any], *, names: bool = False) -> str:
+    """Who made an event: `you` / the agent. With `names` (a shared project) the person comes
+    first: `Jana · claude@jana-mbp`."""
+    user = event.get("user_name") if names else None
     if event.get("agent_id") is None:
-        return "you"
-    return event.get("agent_name") or f"agent {event['agent_id']}"
+        return str(user) if user else "you"
+    agent = event.get("agent_name") or f"agent {event['agent_id']}"
+    return f"{user} · {agent}" if user else str(agent)
 
 
 def _clip(text: str | None, n: int = 50) -> str:

@@ -55,10 +55,12 @@ def show_overview() -> None:
         f"{APP_NAME} · {plural(t['spaces'], 'space')} · {plural(t['projects'], 'project')}"
         f" · {plural(t['questions'], 'question')} waiting"
     )
-    if not data["spaces"]:
+    shared = data.get("shared_projects") or []
+    if not data["spaces"] and not shared:
         console.print("No spaces yet. Run `sqr init` in a project folder to start.")
         return
     rows = [_row_cells(p) for s in data["spaces"] for p in s["projects"]]
+    rows += [_row_cells(p) for p in shared]
     widths = [max((len(r[i]) for r in rows), default=0) for i in range(3)]
     for space in data["spaces"]:
         console.print(f"[bold]{escape(space['name'].upper())}[/bold]")
@@ -76,5 +78,14 @@ def show_overview() -> None:
             else:
                 line.append(tail)
             console.print(line)
+    if shared:
+        console.print("[bold]SHARED WITH YOU[/bold]")
+    for p in shared:
+        slug, title, progress, tail = _row_cells(p)
+        who = f"{p.get('owner_name') or '?'}, {p.get('my_role') or 'editor'}"
+        console.print(
+            Text(f"  {slug:<{widths[0]}}  {title:<{widths[1]}}  {progress:<{widths[2]}}  · {tail}")
+            + Text(f"  ({who})", style="dim")
+        )
     console.print()
     console.print("[dim]sqr checkin <project> to dig in[/dim]")

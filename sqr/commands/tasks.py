@@ -3,10 +3,11 @@
 from typing import Annotated, Any
 
 import typer
+from rich.markup import escape
 
 from sqr import api, numbers, tips
 from sqr.clean import clean
-from sqr.commands import _fmt
+from sqr.commands import _collab, _fmt
 from sqr.project import resolve_slug
 from sqr.ui import console, fail, ok
 
@@ -16,7 +17,29 @@ ProjectOpt = Annotated[
     str | None, typer.Option("--project", "-p", help="Project slug (default: from .sqr).")
 ]
 TaskArg = Annotated[str, typer.Argument(metavar="TASK", help="Task number, e.g. 12 or #12.")]
-ForOpt = Annotated[str | None, typer.Option("--for", help="Who it is for: agent, human or anyone.")]
+ForOpt = Annotated[
+    str | None,
+    typer.Option(
+        "--for",
+        help="agent, human or anyone; or a person of a shared project (e-mail, name or me). "
+        "On edit, `inherit` goes back to the goal's person.",
+    ),
+]
+
+
+def _apply_for(
+    body: dict[str, Any], client: api.Api, slug: str, raw: str, *, can_inherit: bool
+) -> None:
+    """Put `--for <value>` into the request: the assignee or the responsible person."""
+    kind = _fmt.for_kind(raw)
+    if kind == "assignee":
+        body["assignee"] = _fmt.parse_assignee(raw)
+    elif kind == "inherit":
+        if not can_inherit:
+            fail("Nothing to inherit yet.", "`--for inherit` works on `sqr task edit`.")
+        body["responsible_user_id"] = None
+    else:
+        body["responsible_user_id"] = _collab.person(client, slug, raw)["user_id"]
 
 
 @task_app.command("add")
@@ -45,10 +68,10 @@ def add(
     body: dict[str, Any] = {"title": title.strip(), "column": col}
     if notes is not None:
         body["notes_md"] = clean(notes)
-    if for_ is not None:
-        body["assignee"] = _fmt.parse_assignee(for_)
     slug = resolve_slug(project)
     client = api.client()
+    if for_ is not None:
+        _apply_for(body, client, slug, for_, can_inherit=False)
     if sub is not None and not no_sub:
         body["subgoal_id"] = numbers.subgoal(client, slug, sub)["id"]
     elif not no_sub:
@@ -59,6 +82,8 @@ def add(
         if active is not None:
             body["subgoal_id"] = active
     task = client.post(f"/projects/{slug}/tasks", body)
+    if _collab.pending(task):
+        return
     ok(f"#{task['number']} added to {task['column']}")
     tips.show("task_add", client=client)
 
@@ -115,6 +140,8 @@ def mv(
     if position is not None:
         body["position"] = position
     task = client.patch(f"/tasks/{found['id']}", body)
+    if _collab.pending(task):
+        return
     ok(f"#{task.get('number', n)} → {task['column']}")
     _closed_note(client, slug, task)
 
@@ -144,16 +171,18 @@ def edit(
         body["notes_md"] = clean(notes)
     if blocker is not None:
         body["blocker_md"] = blocker.strip() or None
-    if for_ is not None:
-        body["assignee"] = _fmt.parse_assignee(for_)
-    if not body and sub is None:
+    if not body and sub is None and for_ is None:
         fail("Nothing to change.", "Pass --title, --notes, --goal, --blocker or --for.")
     slug = resolve_slug(project)
     client = api.client()
     found = numbers.task(client, slug, task_ref)
+    if for_ is not None:
+        _apply_for(body, client, slug, for_, can_inherit=True)
     if sub is not None:
         body["subgoal_id"] = numbers.subgoal(client, slug, sub)["id"]
     task = client.patch(f"/tasks/{found['id']}", body)
+    if _collab.pending(task):
+        return
     ok(f"#{task.get('number', found['number'])} updated")
 
 
@@ -171,6 +200,17 @@ def show(task_ref: TaskArg, project: ProjectOpt = None) -> None:
     note = _fmt.assignee_note(t)
     if note:
         console.print(f"  for        {note.removeprefix('for ')}")
+    if t.get("responsible_name"):
+        origin = "from the goal" if t.get("responsible_inherited") else "set on the task"
+        console.print(f"  responsible {escape(t['responsible_name'])}  [dim]({origin})[/dim]")
+    for label_, key in (("waits on", "waits_on"), ("blocking", "blocking")):
+        for dep in t.get(key) or []:
+            who_ = (
+                f" ({dep['responsible_name']}, {dep['column']})"
+                if dep.get("responsible_name")
+                else f" ({dep['column']})"
+            )
+            console.print(f"  {label_:<10} #{dep['number']} {escape(dep['title'])}{escape(who_)}")
     if t["column"] == "done" and t.get("verified_at"):
         console.print("  [dim]✓ verified[/dim]")
     sub_no = t.get("subgoal_number")
@@ -187,14 +227,17 @@ def show(task_ref: TaskArg, project: ProjectOpt = None) -> None:
         for line in t["notes_md"].splitlines():
             console.print(f"    {line}", markup=False)
     events = t.get("events") or []
+    names = any(e.get("user_name") for e in events) and _collab.is_shared(
+        _collab.members(client, slug)
+    )
     console.print()
     console.print("[bold]History[/bold]  [dim](undo with `sqr undo <event>`)[/dim]")
     if not events:
         console.print("  [dim]no events[/dim]")
-    width = max([12, *(len(_fmt.who(e)) for e in events)])
+    width = max([12, *(len(_fmt.who(e, names=names)) for e in events)])
     for e in events:
         line = (
-            f"  [cyan]{e['id']:>4}[/cyan]  {e['kind']:<7} {_fmt.who(e):<{width}} "
+            f"  [cyan]{e['id']:>4}[/cyan]  {e['kind']:<7} {_fmt.who(e, names=names):<{width}} "
             f"[dim]{_fmt.when(e.get('created_at'))}[/dim]  "
         )
         console.print(line, end="")
@@ -209,6 +252,8 @@ def rm(task_ref: TaskArg, project: ProjectOpt = None) -> None:
     client = api.client()
     found = numbers.task(client, slug, task_ref)
     result = client.delete(f"/tasks/{found['id']}")
+    if _collab.pending(result):
+        return
     event_id = (result or {}).get("event", {}).get("id")
     title = found.get("title", "")
     undo = "sqr --as-me undo" if client.as_me else "sqr undo"
@@ -230,8 +275,38 @@ def verify(
     slug = resolve_slug(project)
     client = api.client(as_me_override=True)
     found = numbers.task(client, slug, task_ref)
-    client.patch(f"/tasks/{found['id']}", {"verified": not undo})
+    result = client.patch(f"/tasks/{found['id']}", {"verified": not undo})
+    if _collab.pending(result):
+        return
     ok(f"#{n} is no longer marked verified" if undo else f"#{n} verified")
+
+
+@task_app.command("wait-on")
+def wait_on(
+    task_ref: TaskArg,
+    other_ref: Annotated[
+        str, typer.Argument(metavar="OTHER", help="The task it waits on, e.g. 15 or #15.")
+    ],
+    remove: Annotated[
+        bool, typer.Option("--remove", help="It no longer waits on that task.")
+    ] = False,
+    project: ProjectOpt = None,
+) -> None:
+    """Record that a task waits on another one (same project)."""
+    slug = resolve_slug(project)
+    client = api.client()
+    found = numbers.task(client, slug, task_ref)
+    other = numbers.task(client, slug, other_ref)
+    if found["id"] == other["id"]:
+        fail("A task can't wait on itself.")
+    if remove:
+        result = client.delete(f"/tasks/{found['id']}/waits-on/{other['id']}")
+    else:
+        result = client.post(f"/tasks/{found['id']}/waits-on", {"task_id": other["id"]})
+    if _collab.pending(result):
+        return
+    n, m = found["number"], other["number"]
+    ok(f"#{n} no longer waits on #{m}" if remove else f"#{n} now waits on #{m}")
 
 
 def register(app: typer.Typer) -> None:

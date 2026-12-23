@@ -5,14 +5,16 @@ from typing import Annotated, Any
 import typer
 
 from sqr import api
-from sqr.commands import _fmt
+from sqr.commands import _collab, _fmt
 from sqr.project import resolve_slug
 from sqr.ui import console, header
 
 
-def _card(task: dict[str, Any]) -> None:
+def _card(task: dict[str, Any], others: set[int] | None = None) -> None:
     console.print(f"  [cyan]#{task.get('number', task['id'])}[/cyan] ", end="")
     console.print(task["title"], markup=False, end="")
+    if others is not None and task["id"] in others and task.get("responsible_name"):
+        console.print(f"  ({task['responsible_name']})", style="blue", end="", markup=False)
     note = _fmt.assignee_note(task)
     if note:
         console.print(f"  {note}", style="magenta", end="")
@@ -29,14 +31,28 @@ def _card(task: dict[str, Any]) -> None:
         console.print(_fmt.first_line(task["blocker_md"]), markup=False)
 
 
+def _others(client: api.Api, slug: str, tasks: list[dict[str, Any]]) -> set[int] | None:
+    """Ids of the tasks that are someone else's, in a shared project (None: not shared)."""
+    if not any(t.get("responsible_name") for t in tasks):
+        return None
+    if not _collab.is_shared(_collab.members(client, slug)):
+        return None
+    mine = {t["id"] for t in client.get(f"/projects/{slug}/tasks", mine="true")}
+    return {t["id"] for t in tasks} - mine
+
+
 def board(
     slug: Annotated[str | None, typer.Argument(help="Project slug (default: linked).")] = None,
     project: Annotated[str | None, typer.Option("--project", "-p", help="Project slug.")] = None,
+    mine: Annotated[
+        bool, typer.Option("--mine", help="Only the tasks you are responsible for.")
+    ] = False,
 ) -> None:
     """Show the board: one section per non-empty column."""
     resolved = resolve_slug(project or slug)
     client = api.client()
-    tasks = client.get(f"/projects/{resolved}/tasks")
+    tasks = client.get(f"/projects/{resolved}/tasks", mine="true" if mine else None)
+    others = _others(client, resolved, tasks) if not mine else None
     subgoals = client.get(f"/projects/{resolved}/subgoals")
     header(f"{resolved} · board")
     active = next((s for s in subgoals if s.get("status") == "active"), None)
@@ -63,7 +79,7 @@ def board(
             continue
         console.print(f"[bold]{_fmt.label(col)}[/bold] [dim]({len(items)})[/dim]")
         for t in items:
-            _card(t)
+            _card(t, others)
         console.print()
     if empty:
         console.print(f"[dim]empty: {', '.join(empty)}[/dim]")
