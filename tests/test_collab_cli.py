@@ -649,6 +649,24 @@ def test_init_links_a_shared_project(respx_mock: respx.MockRouter, run: Run) -> 
     assert not create.called
 
 
+def test_init_links_a_shared_project_without_spaces(respx_mock: respx.MockRouter, run: Run) -> None:
+    """A member with no space links the shared project (the line `invites accept` prints)."""
+    spaces = respx_mock.get(f"{API_URL}/spaces").mock(return_value=httpx.Response(200, json=[]))
+    respx_mock.get(f"{API_URL}/projects").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {"id": 9, "slug": "platooning", "name": "P", "my_role": "editor", "owner_name": "T"}
+            ],
+        )
+    )
+    respx_mock.post(f"{API_URL}/projects/platooning/linked").mock(return_value=httpx.Response(204))
+    r = run("init", "--project", "platooning", "--force", "-y")
+    assert r.exit_code == 0, r.stderr
+    assert "shared with you; linking to it" in r.stdout
+    assert not spaces.called
+
+
 def test_init_lists_shared_projects_interactively(
     respx_mock: respx.MockRouter, run: Run, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -685,3 +703,17 @@ def test_version() -> None:
     from sqr import __version__
 
     assert __version__ == "0.3.0"
+
+
+def test_task_change_proposal_summary() -> None:
+    from sqr import checkin_view
+
+    p = {
+        "kind": "task_change",
+        "payload_json": {"op": "move", "summary": 'Move task #52 "Rig" to done'},
+        "user_name": "Peter",
+    }
+    assert checkin_view.proposal_summary(p) == 'move task #52 "Rig" to done (by Peter)'
+    assert checkin_view.proposal_summary(
+        {"kind": "task_change", "payload_json": {"op": "edit"}}
+    ) == ("edit a task")

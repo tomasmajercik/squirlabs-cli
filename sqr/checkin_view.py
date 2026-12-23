@@ -100,6 +100,11 @@ def proposal_summary(p: dict[str, Any]) -> str:
         return f"change the text of {library_label(p)}"
     if kind == "setup":
         return "set up this project"
+    if kind == "task_change":  # an editor's task write waiting for the owner (0.3.0)
+        text = str(pl.get("summary") or f"{pl.get('op') or 'change'} a task")
+        return (
+            text[:1].lower() + text[1:] + (f" (by {p['user_name']})" if p.get("user_name") else "")
+        )
     if kind == "add_subgoal":
         text = f'add goal "{pl.get("title", "?")}"'
         if pl.get("done_when_md"):

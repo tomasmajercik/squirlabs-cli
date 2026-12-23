@@ -74,7 +74,8 @@ def _check_server(base_url: str, *, fresh: bool = False) -> None:
 
 
 PROJECT_GONE = (
-    "This project no longer exists (it was deleted). Run sqr init to link this folder to a project."
+    "This project no longer exists for you (it was deleted, or you left it or were removed). "
+    "Run sqr init to link this folder to a project."
 )
 
 

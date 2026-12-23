@@ -447,6 +447,13 @@ def init(
             console.print("Left as it was.")
             return
     client = api.client()
+    if project is not None and space is None:
+        # A shared project lives in no space of the caller: link it without asking for one.
+        hit = next((p for p in _shared_projects(client) if p["slug"] == project), None)
+        if hit is not None:
+            console.print(f"Project '{escape(project)}' is shared with you; linking to it.")
+            _write_link(client, link, hit, agents_md, interactive)
+            return
     spaces: list[dict[str, Any]] = client.get("/spaces")
 
     if space is None:
@@ -486,10 +493,12 @@ def init(
                 f"Project slug: {escape(project)} (default from the folder name; use --project)"
             )
     existing = next((p for p in projects if p["slug"] == project), None)
+    is_shared = False
     if existing is None:
         shared = shared or _shared_projects(client)
         existing = next((p for p in shared if p["slug"] == project), None)
         if existing is not None:
+            is_shared = True
             console.print(f"Project '{escape(project)}' is shared with you; linking to it.")
     if existing is None:
         default_name = project.replace("-", " ").title()
@@ -507,9 +516,19 @@ def init(
             "/projects", {"space_id": match["id"], "slug": project, "name": pname}
         )
         ok(f"Project '{existing['name']}' created.")
-    else:
+    elif not is_shared:
         console.print(f"Project '{escape(existing['slug'])}' already exists; linking to it.")
+    _write_link(client, link, existing, agents_md, interactive)
 
+
+def _write_link(
+    client: api.Api,
+    link: Path,
+    existing: dict[str, Any],
+    agents_md: bool | None,
+    interactive: bool,
+) -> None:
+    """Write `.sqr` for `existing` and print where to go next."""
     link.write_text(f'project = "{existing["slug"]}"\n', encoding="utf-8")
     # Lets the Console tick "Link a folder". Never fail the link over it.
     with contextlib.suppress(Exception):

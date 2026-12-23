@@ -16,7 +16,7 @@ from tests.test_hooks import BRIEF, hook, payload, point_config
 pytestmark = pytest.mark.usefixtures("logged_in")
 
 Run = Callable[..., Result]
-GONE = "This project no longer exists (it was deleted). Run sqr init to link this folder"
+GONE = "This project no longer exists for you (it was deleted, or you left it or were removed)."
 
 
 def _flat(text: str) -> str:
