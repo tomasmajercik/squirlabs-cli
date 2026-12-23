@@ -167,3 +167,31 @@ def test_unshared_output_unchanged(respx_mock: respx.MockRouter, run: Run) -> No
     assert "Team" not in plain
     screen = run("checkin", "maths").stdout
     assert "TEAM" not in screen
+
+
+def test_md_team_summaries_listed_once_per_session(
+    respx_mock: respx.MockRouter, run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SQR_CLAUDE_SESSION", SID)
+    mock_get(respx_mock, shared())
+    mock_complete(respx_mock)
+    contexts_with_team(respx_mock)
+    first = run("checkin", "maths", "--md").stdout
+    assert "b50e110" in first and claude_session.team_seen(SID) == ["b50e110"]
+    assert claude_session.have(SID) == []  # still not a full load
+    second = run("checkin", "maths", "--md").stdout
+    assert "b50e110" not in second and "Team contexts" not in second
+    # a newer summary shows up alone
+    contexts_with_team(respx_mock, team=[colleague_ctx(), colleague_ctx(short_id="c0ffee1")])
+    third = run("checkin", "maths", "--md").stdout
+    assert "c0ffee1" in third and "b50e110" not in third
+
+
+def test_team_seen_reset_and_old_records(home: Any) -> None:
+    claude_session.record_start(SID, home, None, "maths", reset=True)
+    claude_session.add_team_seen(SID, ["b50e110"])
+    claude_session.record_start(SID, home, None, "maths", reset=False)  # resume keeps it
+    assert claude_session.team_seen(SID) == ["b50e110"]
+    claude_session.record_start(SID, home, None, "maths", reset=True)  # startup / clear
+    assert claude_session.team_seen(SID) == []
+    assert claude_session.team_seen("no-such-session") == []  # old/missing record

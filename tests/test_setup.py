@@ -162,9 +162,13 @@ def test_init_interactive_links_existing_project(
     respx_mock.get(f"{API_URL}/projects", params={"space_id": "4"}).mock(
         return_value=httpx.Response(200, json=[{"id": 1, "slug": "maths", "name": "Maths"}])
     )
-    respx_mock.get(f"{API_URL}/projects").mock(return_value=httpx.Response(200, json=[]))
+    respx_mock.get(f"{API_URL}/projects").mock(
+        return_value=httpx.Response(
+            200, json=[{"id": 1, "slug": "maths", "name": "Maths", "my_role": "owner"}]
+        )
+    )
     monkeypatch.setattr(setup_cmd, "_stdin_is_tty", lambda: True)
-    result = run("init", input="school\nmaths\ny\n")
+    result = run("init", input="maths\ny\n")
     assert result.exit_code == 0, result.stderr
     assert "already exists; linking" in result.stdout
     assert tomllib.loads((home / ".sqr").read_text()) == {"project": "maths"}

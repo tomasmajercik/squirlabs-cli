@@ -454,6 +454,29 @@ def init(
             console.print(f"Project '{escape(project)}' is shared with you; linking to it.")
             _write_link(client, link, hit, agents_md, interactive)
             return
+    if interactive and space is None and project is None:
+        # One picker: own and shared projects together; a space is asked only for a new project.
+        everyone: list[dict[str, Any]] = client.get("/projects")
+        mine = [p for p in everyone if p.get("my_role") not in ("editor", "viewer")]
+        theirs = [p for p in everyone if p.get("my_role") in ("editor", "viewer")]
+        if mine:
+            console.print("Projects: " + escape(", ".join(p["slug"] for p in mine)))
+        if theirs:
+            console.print("Shared with you: " + escape(", ".join(_shared_label(p) for p in theirs)))
+        project = str(
+            typer.prompt(
+                "Project slug (existing, or a new one to create)",
+                default=slugify(Path.cwd().name),
+            )
+        )
+        picked = next((p for p in [*mine, *theirs] if p["slug"] == project), None)
+        if picked is not None:
+            if picked in theirs:
+                console.print(f"Project '{escape(project)}' is shared with you; linking to it.")
+            else:
+                console.print(f"Project '{escape(project)}' already exists; linking to it.")
+            _write_link(client, link, picked, agents_md, interactive)
+            return
     spaces: list[dict[str, Any]] = client.get("/spaces")
 
     if space is None:

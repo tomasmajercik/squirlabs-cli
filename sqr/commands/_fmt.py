@@ -144,8 +144,17 @@ def _clip(text: str | None, n: int = 50) -> str:
     return one if len(one) <= n else one[: n - 1] + "…"
 
 
-def describe_event(event: dict[str, Any]) -> str:
-    """A short description of what an event changed."""
+def _id_list(value: object) -> list[int]:
+    return [x for x in value if isinstance(x, int)] if isinstance(value, list) else []
+
+
+def describe_event(
+    event: dict[str, Any],
+    task_numbers: dict[int, int] | None = None,
+    people: dict[int, str] | None = None,
+) -> str:
+    """A short description of what an event changed. `task_numbers` maps task ids to numbers and
+    `people` user ids to names (an unknown one is shown by its id)."""
     kind = event.get("kind")
     before = event.get("before_json") or {}
     after = event.get("after_json") or {}
@@ -179,4 +188,22 @@ def describe_event(event: dict[str, Any]) -> str:
     ):
         if before.get(key) != after.get(key):
             changes.append(f"changed {name}")
+    old_w, new_w = _id_list(before.get("waits_on")), _id_list(after.get("waits_on"))
+
+    def task_ref(i: int) -> str:
+        n = (task_numbers or {}).get(i)
+        return f"#{n}" if n is not None else f"task id {i}"
+
+    for i in new_w:
+        if i not in old_w:
+            changes.append(f"waits on {task_ref(i)} added")
+    for i in old_w:
+        if i not in new_w:
+            changes.append(f"waits on {task_ref(i)} removed")
+    if before.get("responsible_user_id") != after.get("responsible_user_id"):
+        uid = after.get("responsible_user_id")
+        if uid is None:
+            changes.append("responsible: inherit from goal")
+        else:
+            changes.append(f"responsible: {(people or {}).get(uid) or f'user {uid}'}")
     return ", ".join(changes) or str(kind)

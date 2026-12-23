@@ -276,6 +276,9 @@ def _run_md(arg: str | None, project_opt: str | None, session: str | None) -> No
     newest: str | None = None
     if not contexts:
         contexts, more, processing, newest, team_ctx = _load_new_contexts(client, slug, sid)
+    # Colleagues' summaries are listed once per session (a summary is not a full load).
+    seen_team = claude_session.team_seen(sid)
+    team_ctx = [c for c in team_ctx if str(c.get("short_id")) not in seen_team]
     data = client.get(f"/projects/{slug}/checkin")
     _add_due_reminders(client, slug, data)
     sys.stdout.write(checkin_view.render_md(data, slug, contexts, more, processing, team_ctx))
@@ -284,6 +287,7 @@ def _run_md(arg: str | None, project_opt: str | None, session: str | None) -> No
     claude_session.add_have(
         sid, [str(c["short_id"]) for c in [*contexts, *more] if c.get("short_id")]
     )
+    claude_session.add_team_seen(sid, [str(c["short_id"]) for c in team_ctx if c.get("short_id")])
     if newest:
         claude_session.mark_pulled(sid, newest)
     _mark_seen(owner, slug, data, _events_complete(data))

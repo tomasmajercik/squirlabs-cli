@@ -231,6 +231,25 @@ def show(task_ref: TaskArg, project: ProjectOpt = None) -> None:
         _collab.members(client, slug)
     )
     console.print()
+    task_numbers: dict[int, int] = {}
+    people_names: dict[int, str] = {}
+    if any(
+        "waits_on" in {**(e.get("before_json") or {}), **(e.get("after_json") or {})}
+        or "responsible_user_id" in {**(e.get("before_json") or {}), **(e.get("after_json") or {})}
+        for e in events
+    ):
+        for dep in [*(t.get("waits_on") or []), *(t.get("blocking") or [])]:
+            if dep.get("task_id") is not None and dep.get("number") is not None:
+                task_numbers[dep["task_id"]] = dep["number"]
+        try:
+            for other in client.get(f"/projects/{slug}/tasks"):
+                if other.get("id") is not None and other.get("number") is not None:
+                    task_numbers[other["id"]] = other["number"]
+            for p in _collab.people(_collab.members(client, slug)):
+                if p.get("user_id") is not None:
+                    people_names[p["user_id"]] = str(p["name"])
+        except Exception:
+            pass
     console.print("[bold]History[/bold]  [dim](undo with `sqr undo <event>`)[/dim]")
     if not events:
         console.print("  [dim]no events[/dim]")
@@ -241,7 +260,7 @@ def show(task_ref: TaskArg, project: ProjectOpt = None) -> None:
             f"[dim]{_fmt.when(e.get('created_at'))}[/dim]  "
         )
         console.print(line, end="")
-        console.print(_fmt.describe_event(e), markup=False, end="")
+        console.print(_fmt.describe_event(e, task_numbers, people_names), markup=False, end="")
         console.print("  [dim](undone)[/dim]" if e.get("undone_at") else "")
 
 

@@ -3,7 +3,8 @@ CLI; the module and folder keep their old names).
 
 File: $XDG_CONFIG_HOME/sqr/claude-sessions/<session id>.json
 `{"agent": str, "start_cwd": str | null, "transcript_path": str | null, "project": str | null,
-  "have": [short ids], "base": str | null, "pulled": bool, "updated_at": iso}`
+  "have": [short ids], "team_seen": [short ids], "base": str | null, "pulled": bool,
+  "updated_at": iso}`
 (records written before 0.2.3 have no `agent`: Claude Code)
 
 `have` lists the saved contexts this session has already loaded or saved, so `/checkin` does not
@@ -91,6 +92,27 @@ def add_have(sid: str | None, short_ids: list[str]) -> None:
             if x and x not in current:
                 current.append(x)
         data["have"] = current
+        _write(sid, data)
+    except Exception:
+        pass
+
+
+def team_seen(sid: str | None) -> list[str]:
+    """Short ids of colleagues' summaries already shown to this session (not full loads)."""
+    raw = read(sid).get("team_seen")
+    return [x for x in raw if isinstance(x, str)] if isinstance(raw, list) else []
+
+
+def add_team_seen(sid: str | None, short_ids: list[str]) -> None:
+    try:
+        if not sid or not valid(sid) or not short_ids:
+            return
+        data = read(sid)
+        current = team_seen(sid)
+        for x in short_ids:
+            if x and x not in current:
+                current.append(x)
+        data["team_seen"] = current
         _write(sid, data)
     except Exception:
         pass
@@ -214,6 +236,7 @@ def record_start(
         if reset or not isinstance(data.get("have"), list):
             data["have"] = []
         if reset:
+            data["team_seen"] = []
             data["base"] = None
             data["pulled"] = False
         _write(sid, data)

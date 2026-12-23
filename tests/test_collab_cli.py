@@ -673,30 +673,31 @@ def test_init_lists_shared_projects_interactively(
     from sqr.commands import setup as setup_cmd
 
     monkeypatch.setattr(setup_cmd, "_stdin_is_tty", lambda: True)
-    respx_mock.get(f"{API_URL}/spaces").mock(
+    spaces = respx_mock.get(f"{API_URL}/spaces").mock(
         return_value=httpx.Response(200, json=[{"id": 4, "name": "School", "rules_md": ""}])
-    )
-    respx_mock.get(f"{API_URL}/projects", params={"space_id": "4"}).mock(
-        return_value=httpx.Response(200, json=[])
     )
     respx_mock.get(f"{API_URL}/projects").mock(
         return_value=httpx.Response(
             200,
             json=[
+                {"id": 1, "slug": "maths", "name": "M", "my_role": "owner"},
                 {
                     "id": 9,
                     "slug": "platooning",
                     "name": "P",
                     "my_role": "viewer",
                     "owner_name": "Tomáš",
-                }
+                },
             ],
         )
     )
     respx_mock.post(f"{API_URL}/projects/platooning/linked").mock(return_value=httpx.Response(204))
-    r = run("init", "--force", input="School\nplatooning\nn\n")
+    r = run("init", "--force", input="platooning\nn\n")
     assert r.exit_code == 0, r.stderr
     assert "platooning (shared by Tomáš, viewer)" in r.stdout
+    assert "maths" in r.stdout
+    assert "Space (existing" not in r.stdout  # no space question for a shared project
+    assert not spaces.called
 
 
 def test_version() -> None:
@@ -717,3 +718,32 @@ def test_task_change_proposal_summary() -> None:
     assert checkin_view.proposal_summary(
         {"kind": "task_change", "payload_json": {"op": "edit"}}
     ) == ("edit a task")
+
+
+def test_task_show_describes_dependency_and_responsible_events(
+    respx_mock: respx.MockRouter, run: Run
+) -> None:
+    _tasks(respx_mock)
+    _mock_members(respx_mock)
+
+    def ev(i: int, before: dict, after: dict) -> dict:
+        return {
+            "id": i, "kind": "edit", "agent_id": None, "user_name": "Tomáš",
+            "created_at": "2026-12-20T10:00:00+00:00",
+            "before_json": before, "after_json": after,
+        }  # fmt: skip
+
+    detail = _task(
+        events=[
+            ev(1, {"waits_on": []}, {"waits_on": [150]}),
+            ev(2, {"waits_on": [150]}, {"waits_on": [999]}),
+            ev(3, {"responsible_user_id": None}, {"responsible_user_id": TOMAS["user_id"]}),
+            ev(4, {"responsible_user_id": TOMAS["user_id"]}, {"responsible_user_id": None}),
+        ]
+    )
+    respx_mock.get(f"{API_URL}/tasks/120").mock(return_value=httpx.Response(200, json=detail))
+    out = run("task", "show", "12").stdout
+    assert "waits on #15 added" in out
+    assert "waits on #15 removed" in out and "waits on task id 999 added" in out
+    assert f"responsible: {TOMAS['name']}" in out
+    assert "responsible: inherit from goal" in out
