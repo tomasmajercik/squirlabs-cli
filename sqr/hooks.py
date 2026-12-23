@@ -1,4 +1,5 @@
-"""Claude Code hooks (SPEC 6.6). Imported by sqr.entry's fast path.
+"""Agent hooks (SPEC 6.6): Claude Code, Codex, Gemini CLI and Copilot CLI. Imported by sqr.entry's
+fast path as `sqr hook <name> --agent <kind>`.
 
 Hard rules: never raise, always return 0, print nothing in unlinked folders, do nothing when
 SQR_HEADLESS=1. Keep imports light (no typer, rich, sqr.api, sqr.ui). httpx is imported lazily and
@@ -20,6 +21,11 @@ from sqr.constants import API_LEVEL
 from sqr.project import safe_linked_slug
 
 FETCH_TIMEOUT = 1.5  # total seconds for the SessionStart request (whole hook stays near 2 s)
+
+# The agent whose hook is running (set by run_hook; one hook per process).
+_AGENT = "claude"
+# Hooks the other agents get: they have no split brief, compaction or prompt hooks.
+SIMPLE_AGENT_HOOKS = ("session-start", "session-end")
 
 
 def _now() -> str:
@@ -46,6 +52,7 @@ def _record(cwd: Path, payload: dict[str, Any], **extra: Any) -> None:
     entry = entry if isinstance(entry, dict) else {}
     entry["transcript_path"] = payload.get("transcript_path")
     entry["session_id"] = payload.get("session_id")
+    entry["agent"] = _AGENT
     entry.update(extra)
     state[str(cwd)] = entry
     paths.write_json(paths.state_path(), state)
@@ -100,6 +107,7 @@ def _fetch_brief(slug: str) -> tuple[str, str | None, str | None] | None:
             "Authorization": f"Bearer {prof.agent_token}",
             "X-Sqr-Api": str(API_LEVEL),
             "X-Sqr-Client": activity.client_header(),
+            "X-Sqr-Agent": _AGENT,
         },
         timeout=httpx.Timeout(FETCH_TIMEOUT),
     )
@@ -150,9 +158,10 @@ OUTDATED_HINT = "> sqr: hooks or slash commands are outdated \u2014 run `sqr upd
 
 def _outdated_hint() -> str:
     try:
-        from sqr import install
+        from sqr import agents
 
-        return OUTDATED_HINT if install.is_outdated() else ""
+        adapter = agents.get(_AGENT)
+        return OUTDATED_HINT if adapter is not None and adapter.is_outdated() else ""
     except BaseException:
         return ""
 
@@ -295,6 +304,9 @@ def _fetch_or_cache(slug: str) -> tuple[str | None, str | None, str | None, bool
 
 def _emit_part(text: str, part: int, *, hint: str, title: str | None) -> None:
     """Print part `part` (1-based) of `text`. `hint` goes to part 1 only."""
+    if _AGENT != "claude":
+        _emit_whole(text, hint)
+        return
     parts, cut = split_brief(text)
     if part > len(parts):
         return
@@ -319,6 +331,17 @@ def _emit_part(text: str, part: int, *, hint: str, title: str | None) -> None:
     sys.stdout.write(out)
 
 
+def _emit_whole(text: str, hint: str) -> None:
+    """Codex, Gemini CLI and Copilot CLI get the whole brief in one output: exactly one JSON
+    object in their own shape."""
+    from sqr import agents
+
+    adapter = agents.get(_AGENT)
+    if adapter is None:
+        return
+    sys.stdout.write(adapter.hook_output("SessionStart", text + hint, None))
+
+
 def _session_start(payload: dict[str, Any]) -> None:
     cwd = _hook_dir(payload).resolve()
     slug = safe_linked_slug(cwd)
@@ -337,9 +360,11 @@ def _session_start(payload: dict[str, Any]) -> None:
         payload.get("transcript_path"),
         slug,
         reset=not keep,
+        agent=_AGENT,
     )
     with contextlib.suppress(Exception):
-        _export_path()
+        if _AGENT == "claude":
+            _export_path()
     # DECISION: also record the transcript at start, because /checkout runs inside a live session,
     # before SessionEnd fires. ended_at and other fields are kept.
     with contextlib.suppress(Exception):
@@ -361,7 +386,11 @@ def _session_start(payload: dict[str, Any]) -> None:
         return
     text = brief if brief.endswith("\n") else brief + "\n"
     # Decision 27: name the chat (same effect as /rename) unless the user already did.
-    name = title if source == "startup" and title and not payload.get("session_title") else None
+    name = (
+        title
+        if _AGENT == "claude" and source == "startup" and title and not payload.get("session_title")
+        else None
+    )
     _emit_part(text, 1, hint=_outdated_hint(), title=name)
 
 
@@ -452,15 +481,23 @@ _HOOKS = {
 }
 
 
-def run_hook(name: str) -> int:
-    """Run hook `name` with the hook JSON on stdin. Never raises; returns the exit code (0)."""
+def run_hook(name: str, agent: str = "claude") -> int:
+    """Run hook `name` of `agent` with the hook JSON on stdin. Never raises; returns the exit
+    code (0)."""
+    global _AGENT
     try:
         if os.environ.get("SQR_HEADLESS") == "1":
             return 0
+        from sqr import agents
+
+        adapter = agents.get(agent)
+        if adapter is None or (agent != "claude" and name not in SIMPLE_AGENT_HOOKS):
+            return 0
+        _AGENT = agent
         handler = _HOOKS.get(name)
         if handler is not None:
             try:
-                handler(_read_payload())
+                handler(adapter.normalize(_read_payload()))
                 sys.stdout.flush()
             except BaseException as e:
                 activity.record("hook", f"hook:{name}", False, type(e).__name__)

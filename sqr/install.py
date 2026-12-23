@@ -1,16 +1,17 @@
 import hashlib
-import json
 import os
 import re
 import shutil
 import sys
-from dataclasses import dataclass, field
-from datetime import datetime
 from importlib import resources
 from pathlib import Path
 from typing import Any
 
 from sqr import paths
+from sqr.agents import files, jsonhooks
+from sqr.agents.base import KINDS, InstallError, Result
+
+__all__ = ["InstallError", "Result"]  # re-exported: they used to live here
 
 MARKER = "<!-- sqr:managed -->"
 COMMAND_NAMES = ("checkin", "checkout")
@@ -43,20 +44,6 @@ HOOK_SPECS: list[tuple[str, str, str, int | None]] = [
 HOOK_NAMES = tuple(name for _, _, name, _ in HOOK_SPECS)
 
 
-class InstallError(Exception):
-    pass
-
-
-@dataclass
-class Result:
-    backup: Path | None = None
-    changed: bool = False
-    written: list[Path] = field(default_factory=list)
-    removed: list[Path] = field(default_factory=list)
-    skipped: list[Path] = field(default_factory=list)
-    renamed: list[tuple[Path, Path]] = field(default_factory=list)  # (old, new)
-
-
 def settings_path() -> Path:
     return paths.claude_dir() / "settings.json"
 
@@ -83,44 +70,63 @@ def sqr_path() -> str | None:
     return os.path.abspath(found) if found else None
 
 
-def sqr_command() -> str:
-    """What a hook runs: the absolute path of sqr, else `<python> -m sqr`."""
+def sqr_command(shell: str = "bash") -> str:
+    """What a hook runs: the absolute path of sqr, else `<python> -m sqr`. `shell="powershell"`
+    puts the call operator before a quoted path (`& "C:/Program Files/x/sqr.exe" ...`)."""
     exe = sqr_path()
-    return _quote(exe) if exe else f"{_quote(sys.executable)} -m sqr"
+    cmd = _quote(exe) if exe else f"{_quote(sys.executable)} -m sqr"
+    return f"& {cmd}" if shell == "powershell" and cmd.startswith('"') else cmd
 
 
-def hook_command(name: str) -> str:
-    return f"{sqr_command()} hook {name}"
+def hook_command(name: str, agent: str = "claude", shell: str = "bash") -> str:
+    return f"{sqr_command(shell)} hook {name} --agent {agent}"
 
 
 _HOOK_RE = re.compile(
-    r"""^\s*(?P<exe>"[^"]*"|'[^']*'|\S+)(?P<mod>\s+-m\s+sqr)?\s+hook\s+(?P<name>[a-z0-9-]+)\s*$"""
+    r"""^\s*(?:&\s+)?(?P<exe>"[^"]*"|'[^']*'|\S+)(?P<mod>\s+-m\s+sqr)?\s+hook\s+(?P<name>[a-z0-9-]+)"""
+    r"""(?:\s+--agent\s+(?P<agent>[a-z]+))?\s*$"""
 )
 
 
-def parse_hook(command: object) -> tuple[str, str] | None:
-    """(hook name, program) when `command` is one of sqr's hooks in any form: `sqr hook x`,
-    `/abs/sqr hook x`, `"/with space/sqr" hook x` or `python -m sqr hook x`. Else None."""
+def parse_hook_agent(command: object) -> tuple[str, str, str | None] | None:
+    """(hook name, program, agent kind or None for the old form without `--agent`) when `command`
+    is one of sqr's hooks in any form: `sqr hook x`, `/abs/sqr hook x --agent codex`,
+    `"/with space/sqr" hook x`, `& "C:/a b/sqr.exe" hook x` or `python -m sqr hook x`."""
     if not isinstance(command, str):
         return None
     m = _HOOK_RE.match(command)
     if m is None or m.group("name") not in HOOK_NAMES:
         return None
+    agent = m.group("agent")
+    if agent is not None and (agent not in KINDS or agent == "unknown"):
+        return None
     exe = m.group("exe").strip("\"'")
     if not m.group("mod") and Path(exe.replace("\\", "/")).name.lower() not in ("sqr", "sqr.exe"):
         return None
-    return m.group("name"), exe
+    return m.group("name"), exe, agent
 
 
-def _hook_is_current(command: str) -> bool:
-    """False for the bare form (`sqr hook x`) or a program that no longer exists."""
-    parsed = parse_hook(command)
+def parse_hook(command: object) -> tuple[str, str] | None:
+    """(hook name, program) for any form of an sqr hook command (see `parse_hook_agent`)."""
+    parsed = parse_hook_agent(command)
+    return (parsed[0], parsed[1]) if parsed else None
+
+
+def hook_is_current(command: str, agent: str) -> bool:
+    """False for the form without `--agent <agent>` or a program that no longer exists."""
+    parsed = parse_hook_agent(command)
     if parsed is None:
         return True
+    if parsed[2] != agent:
+        return False
     exe = parsed[1]
     if "/" not in exe and "\\" not in exe:
         return False
     return Path(exe).exists()
+
+
+def _hook_is_current(command: str) -> bool:
+    return hook_is_current(command, "claude")
 
 
 def _entry(command: str, timeout: int | None) -> dict[str, Any]:
@@ -147,18 +153,7 @@ def hook_fragment() -> dict[str, Any]:
 
 def _load_settings() -> dict[str, Any] | None:
     """The parsed settings.json, None if missing. Raises InstallError if unusable."""
-    path = settings_path()
-    if not path.exists():
-        return None
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
-        raise InstallError(
-            f"{path} is not valid JSON ({e}). Fix it first; nothing was changed."
-        ) from None
-    if not isinstance(data, dict):
-        raise InstallError(f"{path} is not a JSON object. Nothing was changed.")
-    return data
+    return files.load_json_object(settings_path())
 
 
 def _hooks_section(settings: dict[str, Any]) -> dict[str, Any]:
@@ -175,61 +170,13 @@ def _group_commands(group: Any) -> list[str]:
     return [h.get("command", "") for h in inner if isinstance(h, dict)]
 
 
-def _backup(path: Path) -> Path:
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    dest = path.with_name(f"{path.name}.sqr-backup-{stamp}")
-    n = 1
-    while dest.exists():  # never overwrite an earlier backup made in the same second
-        n += 1
-        dest = path.with_name(f"{path.name}.sqr-backup-{stamp}-{n}")
-    shutil.copy2(path, dest)
-    return dest
-
-
-def _detect_indent(text: str) -> int | str:
-    """The indent of the user's file (first indented line), 2 spaces when it can't be told."""
-    for line in text.splitlines():
-        stripped = line.lstrip(" \t")
-        if stripped and stripped != line:
-            lead = line[: len(line) - len(stripped)]
-            return "\t" if lead.startswith("\t") else len(lead)
-    return 2
-
-
 def _save(settings: dict[str, Any], existed: bool, result: Result) -> None:
-    path = settings_path()
-    indent: int | str = 2
-    if existed:
-        indent = _detect_indent(path.read_text(encoding="utf-8"))
-        result.backup = _backup(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    # No sort_keys: the user's key order stays as it was.
-    path.write_text(
-        json.dumps(settings, indent=indent, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-        newline="\n",
-    )
-    result.changed = True
+    files.save_json(settings_path(), settings, existed, result)
 
 
 def _hook_items(settings: dict[str, Any]) -> list[tuple[str, Any, dict[str, Any]]]:
     """(event, group, hook entry) for every hook entry in settings.json."""
-    out: list[tuple[str, Any, dict[str, Any]]] = []
-    hooks = settings.get("hooks")
-    if not isinstance(hooks, dict):
-        return out
-    for event, groups in hooks.items():
-        if not isinstance(groups, list):
-            continue
-        for g in groups:
-            for h in (
-                g.get("hooks", [])
-                if isinstance(g, dict) and isinstance(g.get("hooks"), list)
-                else []
-            ):
-                if isinstance(h, dict):
-                    out.append((event, g, h))
-    return out
+    return jsonhooks.items(settings.get("hooks"))
 
 
 def _wants_matcher(event: str) -> bool:
@@ -240,50 +187,18 @@ def _wants_matcher(event: str) -> bool:
 def _merge_hooks(settings: dict[str, Any]) -> bool:
     """Make every spec hook present once, in the current form. The first of our entries for a
     hook is rewritten in place, the other forms of it are removed, the user's hooks stay."""
-    hooks = _hooks_section(settings)
-    changed = False
-    for event, matcher, name, timeout in HOOK_SPECS:
-        groups = hooks.setdefault(event, [])
-        if not isinstance(groups, list):
-            raise InstallError(f"`hooks.{event}` is not a list. Nothing was changed.")
-        wanted = hook_command(name)
-        seen = False
-        for g in list(groups):
-            inner = g.get("hooks") if isinstance(g, dict) else None
-            if not isinstance(inner, list):
-                continue
-            emptied = False
-            for h in list(inner):
-                parsed = parse_hook(h.get("command")) if isinstance(h, dict) else None
-                if parsed is None or parsed[0] != name:
-                    continue
-                if not seen:
-                    wrong = _wants_matcher(event) and (g.get("matcher") or "") != matcher
-                    if wrong and len(inner) > 1:
-                        # Shared with the user's own hooks: leave their group alone and put
-                        # ours in a group of its own (below).
-                        inner.remove(h)
-                        changed = True
-                        continue
-                    seen = True
-                    if wrong:
-                        g["matcher"] = matcher
-                        changed = True
-                    if h["command"] != wanted:
-                        h["command"] = wanted
-                        changed = True
-                    if timeout is not None and h.get("timeout") != timeout:
-                        h["timeout"] = timeout
-                        changed = True
-                else:
-                    inner.remove(h)
-                    emptied = changed = True
-            if emptied and not inner:
-                groups.remove(g)
-        if not seen:
-            groups.append(_group(matcher, wanted, timeout))
-            changed = True
-    return changed
+    specs: list[jsonhooks.Spec] = [
+        (event, matcher, name, {} if timeout is None else {"timeout": timeout})
+        for event, matcher, name, timeout in HOOK_SPECS
+    ]
+    return jsonhooks.merge(
+        _hooks_section(settings),
+        specs,
+        command_for=hook_command,
+        parse=parse_hook,
+        matcher_events=frozenset({"SessionStart"}),
+        where=str(settings_path()),
+    )
 
 
 def _template(name: str) -> str:
@@ -425,35 +340,7 @@ def refresh() -> Result | None:
 
 def _strip_hooks(settings: dict[str, Any]) -> bool:
     """Remove every form of our hooks, from any event. The user's hooks stay."""
-    hooks = settings.get("hooks")
-    if not isinstance(hooks, dict):
-        return False
-    changed = False
-    for event in list(hooks):
-        groups = hooks[event]
-        if not isinstance(groups, list):
-            continue
-        kept: list[Any] = []
-        for group in groups:
-            inner = group.get("hooks") if isinstance(group, dict) else None
-            if not isinstance(inner, list) or not any(
-                isinstance(h, dict) and parse_hook(h.get("command")) for h in inner
-            ):
-                kept.append(group)
-                continue
-            changed = True
-            group["hooks"] = [
-                h for h in inner if not (isinstance(h, dict) and parse_hook(h.get("command")))
-            ]
-            if group["hooks"]:
-                kept.append(group)
-        if kept:
-            hooks[event] = kept
-        else:
-            del hooks[event]
-    if changed and not hooks:
-        del settings["hooks"]
-    return changed
+    return jsonhooks.strip(settings, parse_hook)
 
 
 def uninstall() -> Result:

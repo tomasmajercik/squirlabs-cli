@@ -2,15 +2,16 @@
 
 - state.json: transcripts recorded by the hooks, keyed by cwd.
   `{"<cwd>": {"transcript_path": str, "session_id": str, "ended_at": iso | null,
-              "started_at": iso | null}}`
+              "started_at": iso | null, "agent": str}}`
 - cache/<slug>.md: last brief fetched for a project (SessionStart fallback).
 - server-api.json: {api url: {"level": int, "at": epoch seconds}}, servers found new enough for
   this CLI in the last 10 minutes (an older file format, {api url: level}, is read as "unknown").
 - unsaved/: texts a check-out could not save (server older or unreachable), mode 600.
 - logs/: detached check-out worker logs.
 - jobs/<session_id>.json: what a check-out worker needs (used again by --retry).
-- claude-sessions/<claude session id>.json: what this machine knows about one Claude Code session
-  (see sqr.claude_session).
+- claude-sessions/<session id>.json: what this machine knows about one agent session (Claude Code,
+  Codex, Gemini CLI or Copilot CLI; see sqr.claude_session).
+- agents.json: what sqr added to each agent's own settings (see sqr.agents.files).
 
 Every function here is cheap and imports nothing heavy, so hooks can use it.
 """
@@ -98,6 +99,34 @@ def encode_cwd(cwd: str | Path) -> str:
 def claude_dir() -> Path:
     """~/.claude (respects HOME, so tests can use a temporary HOME)."""
     return Path.home() / ".claude"
+
+
+def codex_home() -> Path:
+    """$CODEX_HOME, else ~/.codex."""
+    explicit = os.environ.get("CODEX_HOME")
+    return Path(explicit) if explicit else Path.home() / ".codex"
+
+
+def gemini_dir() -> Path:
+    """~/.gemini; $GEMINI_CLI_HOME replaces the home folder that holds `.gemini`."""
+    explicit = os.environ.get("GEMINI_CLI_HOME")
+    return (Path(explicit) if explicit else Path.home()) / ".gemini"
+
+
+def copilot_home() -> Path:
+    """$COPILOT_HOME, else ~/.copilot."""
+    explicit = os.environ.get("COPILOT_HOME")
+    return Path(explicit) if explicit else Path.home() / ".copilot"
+
+
+def agents_skills_dir() -> Path:
+    """~/.agents/skills: user skills read by Codex and Copilot CLI."""
+    return Path.home() / ".agents" / "skills"
+
+
+def agents_record_path() -> Path:
+    """What sqr added to each agent's own files (see sqr.agents.files)."""
+    return sqr_dir() / "agents.json"
 
 
 def read_json(path: Path) -> dict[str, Any]:

@@ -11,7 +11,7 @@ from typing import Any, NoReturn
 
 import httpx
 
-from sqr import config, paths
+from sqr import agent_id, config, paths
 from sqr.activity import client_header
 from sqr.constants import API_LEVEL
 from sqr.project import safe_linked_slug
@@ -103,9 +103,14 @@ class Api:
         self.base_url = base_url
         self.token = token
         self.as_me = as_me
+        self.agent: str | None = None  # X-Sqr-Agent override (default: who is calling)
 
     def _headers(self) -> dict[str, str]:
-        headers = {"X-Sqr-Api": str(API_LEVEL), "X-Sqr-Client": client_header()}
+        headers = {
+            "X-Sqr-Api": str(API_LEVEL),
+            "X-Sqr-Client": client_header(),
+            "X-Sqr-Agent": self.agent or agent_id.header_kind(),
+        }
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
         return headers

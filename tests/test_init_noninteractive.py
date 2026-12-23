@@ -87,7 +87,7 @@ def test_tty_still_prompts(
 ) -> None:
     route = _mock(respx_mock, [SPACE])
     monkeypatch.setattr(setup_cmd, "_stdin_is_tty", lambda: True)
-    r = run("init", input="School\nmaths\nMy Maths\n")
+    r = run("init", input="School\nmaths\nMy Maths\ny\n")
     assert r.exit_code == 0, r.stderr
     assert "Project name" in r.stdout
     assert json.loads(route.calls.last.request.content)["name"] == "My Maths"

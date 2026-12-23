@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "type": "command",
+        "bash": "<SQR> hook session-start --agent copilot",
+        "powershell": "<SQR> hook session-start --agent copilot",
+        "timeoutSec": 10
+      }
+    ],
+    "sessionEnd": [
+      {
+        "type": "command",
+        "bash": "<SQR> hook session-end --agent copilot",
+        "powershell": "<SQR> hook session-end --agent copilot",
+        "timeoutSec": 2
+      }
+    ]
+  }
+}

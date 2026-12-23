@@ -26,8 +26,12 @@ def run() -> None:
         try:
             from sqr.hooks import run_hook
 
-            code = run_hook(argv[1] if len(argv) > 1 else "")
-        except BaseException:  # hooks must never break a Claude Code session
+            agent = "claude"  # hooks written before 0.2.3 have no --agent
+            if "--agent" in argv[2:]:
+                i = argv.index("--agent", 2)
+                agent = argv[i + 1] if i + 1 < len(argv) else ""
+            code = run_hook(argv[1] if len(argv) > 1 else "", agent)
+        except BaseException:  # hooks must never break an agent session
             code = 0
         sys.exit(code)
     from sqr import activity

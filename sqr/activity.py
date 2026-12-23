@@ -18,7 +18,7 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
-from sqr import __version__, paths
+from sqr import __version__, agent_id, paths
 
 MAX_LINES = 500
 TRIM_CHECK_BYTES = 40_000
@@ -241,6 +241,7 @@ def _send(lines: list[str], now: float) -> bool:
                 "Authorization": f"Bearer {token}",
                 "X-Sqr-Api": str(API_LEVEL),
                 "X-Sqr-Client": client_header(),
+                "X-Sqr-Agent": agent_id.header_kind(),
             },
             timeout=httpx.Timeout(FLUSH_TIMEOUT),
         )

@@ -1,8 +1,10 @@
-"""What this machine remembers about one Claude Code session.
+"""What this machine remembers about one agent session (Claude Code, Codex, Gemini CLI or Copilot
+CLI; the module and folder keep their old names).
 
-File: $XDG_CONFIG_HOME/sqr/claude-sessions/<claude session id>.json
-`{"start_cwd": str | null, "transcript_path": str | null, "project": str | null,
+File: $XDG_CONFIG_HOME/sqr/claude-sessions/<session id>.json
+`{"agent": str, "start_cwd": str | null, "transcript_path": str | null, "project": str | null,
   "have": [short ids], "base": str | null, "pulled": bool, "updated_at": iso}`
+(records written before 0.2.3 have no `agent`: Claude Code)
 
 `have` lists the saved contexts this session has already loaded or saved, so `/checkin` does not
 load them twice. `base` is the newest saved context (a short id, or "none") when the session
@@ -29,15 +31,26 @@ def valid(sid: object) -> bool:
 
 
 def current_id(explicit: str | None = None) -> str | None:
-    """The session id: --session, else CLAUDE_CODE_SESSION_ID, else SQR_CLAUDE_SESSION."""
+    """The session id: --session, else the one the calling agent puts in its shell
+    (CODEX_THREAD_ID, COPILOT_AGENT_SESSION_ID, CLAUDE_CODE_SESSION_ID), else SQR_CLAUDE_SESSION,
+    else the id of the newest session start a hook recorded here for Codex, Gemini CLI or Copilot
+    CLI (Gemini puts none in its shell)."""
+    from sqr import agent_id
+
+    agent = agent_id.detect()
     for candidate in (
         explicit,
+        agent_id.env_session_id(),
         os.environ.get("CLAUDE_CODE_SESSION_ID"),
         os.environ.get("SQR_CLAUDE_SESSION"),
     ):
         text = (candidate or "").strip()
         if valid(text):
             return text
+    if agent in ("codex", "gemini", "copilot"):
+        recorded = agent_id.recorded_session_id(agent)
+        if recorded and valid(recorded):
+            return recorded
     return None
 
 
@@ -178,6 +191,7 @@ def record_start(
     project: str | None,
     *,
     reset: bool,
+    agent: str = "claude",
 ) -> None:
     """SessionStart: write the record. startup/clear (`reset`) empty `have`; others keep it."""
     try:
@@ -185,11 +199,15 @@ def record_start(
             return
         data = read(sid)
         tp = str(transcript_path) if isinstance(transcript_path, str) and transcript_path else None
+        data["agent"] = agent
         if tp:
             data["transcript_path"] = tp
-            start = start_folder(payload_cwd, Path(tp).parent.name)
+            # Only Claude Code names the transcript folder after the start folder.
+            start = start_folder(payload_cwd, Path(tp).parent.name) if agent == "claude" else None
             if start:
                 data["start_cwd"] = start
+        if agent != "claude" and not data.get("start_cwd") and Path(payload_cwd).is_absolute():
+            data["start_cwd"] = str(payload_cwd)  # the hook runs in the session's folder
         data.setdefault("start_cwd", None)
         data.setdefault("transcript_path", None)
         data["project"] = project

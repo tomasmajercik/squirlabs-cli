@@ -70,12 +70,20 @@ def test_round_trip(run: Run, fake_sqr: Path) -> None:
     assert data["hooks"]["SessionStart"][0] == USER_HOOK
     assert data["hooks"]["SessionStart"][1] == {
         "matcher": "startup|resume|clear|compact",
-        "hooks": [{"type": "command", "command": f"{fake_sqr} hook session-start", "timeout": 10}],
+        "hooks": [
+            {
+                "type": "command",
+                "command": f"{fake_sqr} hook session-start --agent claude",
+                "timeout": 10,
+            }
+        ],
     }
     assert [g["hooks"][0]["command"] for g in data["hooks"]["SessionStart"][1:]] == [
-        f"{fake_sqr} hook session-start{suffix}" for suffix in ("", "-2", "-3", "-4")
+        f"{fake_sqr} hook session-start{suffix} --agent claude" for suffix in ("", "-2", "-3", "-4")
     ]
-    assert data["hooks"]["PreCompact"][0]["hooks"][0]["command"] == f"{fake_sqr} hook pre-compact"
+    assert data["hooks"]["PreCompact"][0]["hooks"][0]["command"] == (
+        f"{fake_sqr} hook pre-compact --agent claude"
+    )
     assert data["hooks"]["SessionEnd"][0]["matcher"] == "*"
     assert len(backups()) == 1 and json.loads(backups()[0].read_text()) == ORIGINAL
     assert (paths.claude_dir() / "commands" / "checkout.md").exists()
@@ -193,7 +201,9 @@ def test_user_prompt_submit_hook_installed_without_matcher_and_removed(
     assert run("install").exit_code == 0
     group = load()["hooks"]["UserPromptSubmit"][0]
     assert group == {
-        "hooks": [{"type": "command", "command": f"{fake_sqr} hook user-prompt-submit"}]
+        "hooks": [
+            {"type": "command", "command": f"{fake_sqr} hook user-prompt-submit --agent claude"}
+        ]
     }
     assert run("uninstall").exit_code == 0
     assert "UserPromptSubmit" not in load().get("hooks", {})
@@ -251,10 +261,10 @@ def test_refresh_updates_old_install_then_is_idempotent(run: Run) -> None:
     assert install.is_outdated()
     r = run("install", "--refresh")
     assert r.exit_code == 0, r.stderr
-    assert "Hooks and slash commands updated." in r.stdout
+    assert "Claude Code: hooks, commands and instructions updated." in r.stdout
     data = load()
     assert data["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"].endswith(
-        "user-prompt-submit"
+        "user-prompt-submit --agent claude"
     )
     assert data["hooks"]["SessionStart"][0] == USER_HOOK
     assert data["hooks"]["Stop"] == ORIGINAL["hooks"]["Stop"]
@@ -265,7 +275,7 @@ def test_refresh_updates_old_install_then_is_idempotent(run: Run) -> None:
     assert not install.is_outdated()
 
     r2 = run("install", "--refresh")
-    assert "Hooks and slash commands are up to date." in r2.stdout
+    assert "Claude Code: everything is up to date." in r2.stdout
     assert len(backups()) == 1
 
 
@@ -380,7 +390,7 @@ def test_refresh_rewrites_every_old_form_in_place(run: Run, fake_sqr: Path) -> N
     data = load()
     cmds = all_hook_commands(data)
     ours = [c for c in cmds if c != "echo mine"]
-    assert sorted(ours) == sorted(f"{fake_sqr} hook {n}" for n in install.HOOK_NAMES)
+    assert sorted(ours) == sorted(f"{fake_sqr} hook {n} --agent claude" for n in install.HOOK_NAMES)
     # the user's group keeps its own matcher; ours moved to groups of their own with `compact`
     groups = data["hooks"]["SessionStart"]
     assert groups[0] == {
@@ -424,7 +434,9 @@ def test_install_after_move_points_at_new_path(
     fake_sqr.unlink()
     monkeypatch.setattr(install, "sqr_path", lambda: str(new))
     assert run("install", "--refresh").exit_code == 0
-    assert set(all_hook_commands(load())) == {f"{new} hook {n}" for n in install.HOOK_NAMES}
+    assert set(all_hook_commands(load())) == {
+        f"{new} hook {n} --agent claude" for n in install.HOOK_NAMES
+    }
 
 
 # --- old /handoff commands -----------------------------------------------------------------------
@@ -553,7 +565,7 @@ def test_a_0_1_install_is_outdated_and_refresh_adds_the_new_hooks(run: Run, fake
     assert install.is_outdated()
     assert run("install", "--refresh").exit_code == 0
     cmds = all_hook_commands(load())
-    assert sorted(cmds) == sorted(f"{fake_sqr} hook {n}" for n in install.HOOK_NAMES)
+    assert sorted(cmds) == sorted(f"{fake_sqr} hook {n} --agent claude" for n in install.HOOK_NAMES)
     assert "session-start-4" in install.HOOK_NAMES
     assert not install.is_outdated()
     assert run("uninstall").exit_code == 0

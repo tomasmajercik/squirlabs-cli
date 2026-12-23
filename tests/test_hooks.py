@@ -32,12 +32,14 @@ class Server:
         self.status = 200
         self.hits: list[str] = []
         self.api_levels: list[str | None] = []
+        self.agents: list[str | None] = []
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:
                 outer.hits.append(self.path)
                 outer.api_levels.append(self.headers.get("X-Sqr-Api"))
+                outer.agents.append(self.headers.get("X-Sqr-Agent"))
                 time.sleep(outer.delay)
                 body = outer.brief.encode() if outer.status == 200 else b'{"detail": "no"}'
                 try:

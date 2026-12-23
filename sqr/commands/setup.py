@@ -15,7 +15,7 @@ import httpx
 import typer
 from rich.markup import escape
 
-from sqr import api, config
+from sqr import agent_id, api, config
 from sqr.commands._s4util import slugify
 from sqr.constants import API_LEVEL
 from sqr.project import LINK_FILE
@@ -48,7 +48,12 @@ POLL_DEFAULT_INTERVAL = 3.0
 POLL_MAX_SECONDS = 600.0
 POLL_NET_RETRIES = 3
 
-_LEVEL = {"X-Sqr-Api": str(API_LEVEL)}
+
+def _level() -> dict[str, str]:
+    """Headers of the calls made before there is a token. The device's own token belongs to
+    Claude Code unless another agent runs `sqr login`/`sqr init` (see agent_id.login_kind)."""
+    return {"X-Sqr-Api": str(API_LEVEL), "X-Sqr-Agent": agent_id.login_kind()}
+
 
 # Injectable for tests, so polling never really waits.
 sleep = time.sleep
@@ -58,7 +63,7 @@ clock = time.monotonic
 def _server_auth(base_url: str) -> str:
     """The server's auth mode from /meta: "accounts" or "local" (also for old servers)."""
     try:
-        meta = httpx.get(f"{base_url}/meta", headers=_LEVEL, timeout=api.TIMEOUT).json()
+        meta = httpx.get(f"{base_url}/meta", headers=_level(), timeout=api.TIMEOUT).json()
     except (httpx.HTTPError, ValueError):
         fail(
             f"Can't reach the server at {base_url}.",
@@ -77,7 +82,7 @@ def _open_browser(url: str) -> None:
 
 def _post_json(url: str, body: dict[str, Any]) -> httpx.Response:
     try:
-        return httpx.post(url, json=body, headers=_LEVEL, timeout=api.TIMEOUT)
+        return httpx.post(url, json=body, headers=_level(), timeout=api.TIMEOUT)
     except httpx.HTTPError:
         fail(f"Can't reach the server at {url.rsplit('/device', 1)[0]}.")
 
@@ -132,7 +137,7 @@ def _poll_token(base_url: str, device_code: str, interval: float, limit: float) 
                 resp = httpx.post(
                     f"{base_url}/device/token",
                     json={"device_code": device_code},
-                    headers=_LEVEL,
+                    headers=_level(),
                     timeout=api.TIMEOUT,
                 )
             except httpx.HTTPError:
@@ -166,7 +171,9 @@ def _owner_login(env: str, base_url: str, agent: str | None, owner_token: str | 
         agent = str(typer.prompt("Agent name", default=_default_agent_name()))
     if not owner_token:
         owner_token = _read_owner_token()
-    created = api.Api(base_url, owner_token, as_me=True).post("/agents", {"name": agent})
+    owner_client = api.Api(base_url, owner_token, as_me=True)
+    owner_client.agent = agent_id.login_kind()
+    created = owner_client.post("/agents", {"name": agent})
     config.set_profile_credentials(
         env, agent_name=created["name"], agent_token=created["token"], owner_token=owner_token
     )
@@ -246,7 +253,7 @@ def _show_identity(profile: config.Profile, *, reachable: bool) -> None:
         with contextlib.suppress(httpx.HTTPError, ValueError, AttributeError):
             resp = httpx.get(
                 f"{profile.api_url}/auth/me",
-                headers={**_LEVEL, "Authorization": f"Bearer {token}"},
+                headers={**_level(), "Authorization": f"Bearer {token}"},
                 timeout=3.0,
             )
             if resp.status_code == 200:
@@ -281,7 +288,7 @@ def env_show(ctx: typer.Context) -> None:
     console.print(f"  agent token: {'stored' if profile.agent_token else 'missing'}")
     meta: dict[str, Any] = {}
     try:
-        got = httpx.get(f"{profile.api_url}/meta", headers=_LEVEL, timeout=3.0).json()
+        got = httpx.get(f"{profile.api_url}/meta", headers=_level(), timeout=3.0).json()
         meta = got if isinstance(got, dict) else {}
     except (httpx.HTTPError, ValueError):
         pass
@@ -345,12 +352,35 @@ def _linked_project_is_gone(link: Path) -> bool:
             return False
         resp = httpx.get(
             f"{prof.api_url}/projects/{slug}",
-            headers={"Authorization": f"Bearer {prof.agent_token}", **_LEVEL},
+            headers={"Authorization": f"Bearer {prof.agent_token}", **_level()},
             timeout=api.TIMEOUT,
         )
         return resp.status_code == 404 and "No project" in resp.text
     except Exception:
         return False
+
+
+def _maybe_agents_md(root: Path, flag: bool | None, interactive: bool) -> None:
+    """The AGENTS.md block: asked when a person answers, yes otherwise unless a flag says no."""
+    from sqr.agents import projectmd
+
+    want = flag
+    if want is None:
+        want = (
+            typer.confirm(
+                "Add sqr instructions to AGENTS.md (read by Codex, Gemini CLI and Copilot CLI)?",
+                default=True,
+            )
+            if interactive
+            else True
+        )
+    if not want:
+        return
+    try:
+        if projectmd.add(root):
+            ok(f"sqr instructions added to {projectmd.FILE_NAME}.")
+    except Exception:  # noqa: BLE001 - linking worked; the block is a bonus
+        console.print(f"[yellow]![/yellow] Could not write {projectmd.FILE_NAME}.")
 
 
 def init(
@@ -371,6 +401,14 @@ def init(
         bool,
         typer.Option("--yes", "-y", help="Never prompt; use defaults for what is missing."),
     ] = False,
+    agents_md: Annotated[
+        bool | None,
+        typer.Option(
+            "--agents-md/--no-agents-md",
+            help="Add the sqr block to AGENTS.md (read by Codex, Gemini CLI and Copilot CLI). "
+            "Default: ask, or yes with -y.",
+        ),
+    ] = None,
 ) -> None:
     """Link this folder to a project (creating the space and project if needed).
 
@@ -453,6 +491,7 @@ def init(
     with contextlib.suppress(Exception):
         client.post(f"/projects/{existing['slug']}/linked")
     ok(f"Linked this folder to '{existing['slug']}'.")
+    _maybe_agents_md(link.parent, agents_md, interactive)
     console.print(
         f"Goals: {config.console_url()}/p/{existing['slug']}/goals", markup=False, soft_wrap=True
     )

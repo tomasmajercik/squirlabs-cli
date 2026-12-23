@@ -10,7 +10,7 @@ from typing import Annotated, Any
 import typer
 from rich.markup import escape
 
-from sqr import api, claude_session, paths, project, tips
+from sqr import agent_id, api, claude_session, paths, project, tips
 from sqr.clean import clean
 from sqr.ui import console, err_console, fail, ok
 
@@ -156,6 +156,14 @@ def checkout_cmd(
     if stdin:
         save_context(slug, note, sys.stdin.read(), strict=True)
         return
+    caller = agent_id.detect()
+    if caller in ("codex", "gemini", "copilot"):
+        # The background check-out runs `claude -p`: it is for Claude Code only.
+        spell = "$checkout" if caller == "codex" else "/checkout"
+        fail(
+            f"The background check-out works only with Claude Code (you are in {caller}).",
+            f"Type {spell}: the agent writes the context and saves it with `sqr checkout --stdin`.",
+        )
     root, cwd = _root_and_cwd()
     client = api.client()
     claude_session.prune()

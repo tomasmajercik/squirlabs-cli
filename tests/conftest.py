@@ -43,8 +43,20 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "CLAUDECODE",
         "SQR_CLAUDE_SESSION",
         "SQR_HEADLESS",
+        # The other agents' shells and homes (see sqr.agent_id): tests must not see ours.
+        "SQR_AGENT",
+        "COPILOT_CLI",
+        "COPILOT_AGENT_SESSION_ID",
+        "GEMINI_CLI",
+        "CODEX_THREAD_ID",
+        "CODEX_SANDBOX",
+        "CODEX_SANDBOX_NETWORK_DISABLED",
     ):
         monkeypatch.delenv(var, raising=False)
+    # Agent homes inside the temp HOME, so nothing here can reach the real ones.
+    monkeypatch.setenv("CODEX_HOME", str(home / ".codex"))
+    monkeypatch.setenv("GEMINI_CLI_HOME", str(home))
+    monkeypatch.setenv("COPILOT_HOME", str(home / ".copilot"))
     monkeypatch.setenv("COLUMNS", "100")
     monkeypatch.chdir(home)
     # Most tests were written against a local server: pin the active env to local. Tests of the
@@ -54,6 +66,8 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     paths.write_json(paths.server_api_path(), {API_URL: {"level": API_LEVEL, "at": time.time()}})
     state.as_me = False
     state.env = None
+    # No agent binary is "installed" unless a test says so (see sqr.agents.base.which).
+    monkeypatch.setattr("sqr.agents.base.which", lambda binary: None)
     return home
 
 
@@ -66,6 +80,7 @@ def fake_sqr(home: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     exe = home.parent / "bin" / "sqr"
     exe.parent.mkdir(exist_ok=True)
     exe.write_text("#!/bin/sh\n")
+    exe.chmod(0o755)  # executable, so a hook process finds it with shutil.which too
     monkeypatch.setattr(install, "sqr_path", lambda: str(exe))
     return exe
 
