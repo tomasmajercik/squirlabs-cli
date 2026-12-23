@@ -69,10 +69,14 @@ def _post_sub(
 
 @propose_app.command("setup")
 def setup_proposal(
-    goal: Annotated[
-        str | None, typer.Option("--goal", help="The top goal (one or two lines).")
+    top_goal: Annotated[
+        str | None, typer.Option("--top-goal", help="The top goal (one or two lines).")
     ] = None,
-    subgoal: Annotated[str | None, typer.Option("--subgoal", help="Title of one goal.")] = None,
+    first_goal: Annotated[
+        str | None, typer.Option("--first-goal", help="Title of the first goal.")
+    ] = None,
+    goal: Annotated[str | None, typer.Option("--goal", hidden=True)] = None,  # old: top goal
+    subgoal: Annotated[str | None, typer.Option("--subgoal", hidden=True)] = None,  # old
     task: Annotated[
         list[str] | None,
         typer.Option("--task", help="A task for the goal. Repeat it (max 15)."),
@@ -81,7 +85,9 @@ def setup_proposal(
     project: ProjectOpt = None,
     session: SessionOpt = None,
 ) -> None:
-    """Propose a first setup in one go: top goal, a first goal and its tasks in one go."""
+    """Propose a first setup in one go: the top goal, a first goal and its tasks."""
+    goal = top_goal if top_goal is not None else goal
+    subgoal = first_goal if first_goal is not None else subgoal
     payload: dict[str, Any] = {}
     if goal is not None:
         if not goal.strip():
@@ -99,7 +105,10 @@ def setup_proposal(
     if titles:
         payload["tasks"] = [{"title": t} for t in titles]
     if not payload:
-        fail("Nothing to propose.", "Give --goal, --subgoal or --task (repeat --task for more).")
+        fail(
+            "Nothing to propose.",
+            "Give --top-goal, --first-goal or --task (repeat --task for more).",
+        )
     reason = why.strip() or "Proposed first setup for this project."
     p = _post(project, "setup", payload, reason, session)
     console.print(

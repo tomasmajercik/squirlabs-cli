@@ -87,6 +87,7 @@ def list_items(
         workflow = workflow["item"]
     if not rules and not workflow:
         console.print("No rules or workflow apply to this project.")
+        tips.show("library_list", client=client)
         return
     for r in rules:
         console.print(_line(r.get("item", r)))

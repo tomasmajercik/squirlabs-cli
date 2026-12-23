@@ -174,7 +174,7 @@ def show(task_ref: TaskArg, project: ProjectOpt = None) -> None:
     if t["column"] == "done" and t.get("verified_at"):
         console.print("  [dim]✓ verified[/dim]")
     sub_no = t.get("subgoal_number")
-    console.print(f"  goal   {sub_no if sub_no is not None else '-'}")
+    console.print(f"  goal       {sub_no if sub_no is not None else '-'}")
     if t.get("question_md"):
         console.print(f"  question   {t['question_md']}")
         for i, o in enumerate(_fmt.option_list(t), 1):

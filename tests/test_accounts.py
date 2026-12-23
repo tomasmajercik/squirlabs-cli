@@ -343,3 +343,29 @@ def test_login_with_url_on_fresh_install_keeps_prod_active(
     assert r.exit_code == 0, r.stderr
     assert config.active_env_name() == "prod"
     assert config.get_profile().agent_token == "agent-x"
+
+
+def test_login_start_429_says_slow_down(respx_mock: respx.MockRouter, run: Run) -> None:
+    meta(respx_mock)
+    respx_mock.post(f"{API_URL}/device/start").mock(
+        return_value=httpx.Response(
+            429, json={"detail": "Too many requests"}, headers={"Retry-After": "9"}
+        )
+    )
+    r = run("login", "--agent", "qa laptop")
+    assert r.exit_code == 1
+    assert "Slow down: Too many requests" in r.stderr and "Wait 9 s" in r.stderr
+    assert "Could not start" not in r.stderr
+
+
+def test_login_poll_429_says_slow_down(
+    respx_mock: respx.MockRouter, run: Run, _no_wait: list[float]
+) -> None:
+    meta(respx_mock)
+    start(respx_mock)
+    respx_mock.post(f"{API_URL}/device/token").mock(
+        return_value=httpx.Response(429, json={"detail": "Too many requests"})
+    )
+    r = run("login", "--agent", "qa laptop")
+    assert r.exit_code == 1
+    assert "Slow down: Too many requests" in r.stderr and "Wait a moment" in r.stderr

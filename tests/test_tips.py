@@ -132,8 +132,9 @@ def test_library_list_tip(
     )
     route = draw(respx_mock)
     r = run("library", "list")
-    assert "No rules or workflow" in r.stdout  # early return: no tip, nothing drawn
-    assert route.call_count == 0
+    assert "No rules or workflow" in r.stdout
+    assert r.stdout.strip().splitlines()[-1] == f"Tip for the agent: {TIP}"
+    assert route.call_count == 1
     respx_mock.get(f"{API_URL}/library").respond(
         200, json=[{"kind": "rule", "number": 1, "title": "T", "lines": 1}]
     )

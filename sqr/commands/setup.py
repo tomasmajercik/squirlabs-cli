@@ -85,6 +85,8 @@ def _post_json(url: str, body: dict[str, Any]) -> httpx.Response:
 def _device_login(env: str, base_url: str, agent: str | None) -> None:
     agent_name = agent or _default_agent_name()
     resp = _post_json(f"{base_url}/device/start", {"agent_name": agent_name})
+    if resp.status_code == 429:
+        api.fail_rate_limited(resp)
     if resp.status_code != 200:
         fail(f"Could not start the login ({resp.status_code}): {api._detail(resp)}")
     start = resp.json()
@@ -154,6 +156,8 @@ def _poll_token(base_url: str, device_code: str, interval: float, limit: float) 
                 fail(f"This code {what}.", "Run `sqr login` again.")
             if resp.status_code == 404:
                 fail("The server doesn't know this code.", "Run `sqr login` again.")
+            if resp.status_code == 429:
+                api.fail_rate_limited(resp)
             fail(f"Server error {resp.status_code}: {api._detail(resp)}")
 
 

@@ -193,7 +193,7 @@ def test_propose_setup(respx_mock: respx.MockRouter, run: Run) -> None:
         return_value=httpx.Response(201, json=proposal(8, "setup", {}))
     )
     r = run(
-        "propose", "setup", "--goal", "Pass the exam", "--subgoal", "Past papers",
+        "propose", "setup", "--top-goal", "Pass the exam", "--first-goal", "Past papers",
         "--task", "Solve 2019", "--task", "Solve 2020", "-p", "maths",
     )  # fmt: skip
     assert r.exit_code == 0, r.stderr
@@ -209,6 +209,20 @@ def test_propose_setup(respx_mock: respx.MockRouter, run: Run) -> None:
     assert route.calls.last.request.headers["Authorization"] == f"Bearer {AGENT_TOKEN}"
 
 
+def test_propose_setup_old_flags_still_work(respx_mock: respx.MockRouter, run: Run) -> None:
+    route = mock_post(respx_mock)
+    r = run("propose", "setup", "--goal", "G", "--subgoal", "S", "-p", "maths")
+    assert r.exit_code == 0, r.stderr
+    assert json.loads(route.calls.last.request.content)["payload"] == {
+        "top_goal_md": "G",
+        "subgoal": {"title": "S"},
+    }
+    helped = run("propose", "setup", "--help").stdout
+    assert "--top-goal" in helped and "--first-goal" in helped
+    assert "--subgoal" not in helped and "--goal " not in helped
+    assert helped.count("in one go") <= 1
+
+
 def test_propose_setup_only_tasks(respx_mock: respx.MockRouter, run: Run) -> None:
     route = mock_post(respx_mock)
     assert run("propose", "setup", "--task", "One", "-p", "maths").exit_code == 0
@@ -217,7 +231,7 @@ def test_propose_setup_only_tasks(respx_mock: respx.MockRouter, run: Run) -> Non
 
 def test_propose_setup_bad(run: Run) -> None:
     assert "Nothing to propose" in run("propose", "setup", "-p", "maths").stderr
-    assert run("propose", "setup", "--goal", " ", "-p", "maths").exit_code == 1
+    assert run("propose", "setup", "--top-goal", " ", "-p", "maths").exit_code == 1
     many = [x for i in range(16) for x in ("--task", f"t{i}")]
     r = run("propose", "setup", *many, "-p", "maths")
     assert r.exit_code == 1 and "at most 15" in r.stderr

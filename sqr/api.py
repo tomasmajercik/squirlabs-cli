@@ -7,7 +7,7 @@ Every failure becomes a short message on stderr and exit code 1 (via ui.fail).
 
 import contextlib
 import time
-from typing import Any
+from typing import Any, NoReturn
 
 import httpx
 
@@ -89,6 +89,15 @@ def _is_linked_project_path(path: str) -> bool:
     )
 
 
+def fail_rate_limited(resp: httpx.Response) -> NoReturn:
+    """Exit with the standard "Slow down" message for a 429 response."""
+    wait = resp.headers.get("Retry-After", "").strip()
+    hint = "Wait a moment and try again."
+    if wait.isdigit():
+        hint = f"Wait {wait} s and try again."
+    fail(f"Slow down: {_detail(resp)}", hint)
+
+
 class Api:
     def __init__(self, base_url: str, token: str | None, as_me: bool) -> None:
         self.base_url = base_url
@@ -158,11 +167,7 @@ class Api:
         if code == 422:
             fail(f"Invalid input: {detail}")
         if code == 429:
-            wait = resp.headers.get("Retry-After", "").strip()
-            hint = "Wait a moment and try again."
-            if wait.isdigit():
-                hint = f"Wait {wait} s and try again."
-            fail(f"Slow down: {detail}", hint)
+            fail_rate_limited(resp)
         fail(f"Server error {code}: {detail}")
 
     def get(self, path: str, **params: Any) -> Any:

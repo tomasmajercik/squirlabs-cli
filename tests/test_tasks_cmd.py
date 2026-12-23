@@ -368,7 +368,8 @@ def test_show_lists_events(
     assert "(undone)" in out
     assert "was #88" in out
     assert "for        you" in out
-    assert "goal   7" in out
+    assert "goal       7" in out
+    assert "column     validation" in out
 
 
 def test_verify_uses_owner_token_and_undo(
