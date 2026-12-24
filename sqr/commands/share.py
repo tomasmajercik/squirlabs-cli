@@ -9,7 +9,7 @@ from typing import Annotated, Any
 import typer
 from rich.markup import escape
 
-from sqr import api
+from sqr import api, sanitize
 from sqr.commands import _collab, _fmt
 from sqr.commands.overview import relative_time
 from sqr.project import resolve_slug
@@ -204,6 +204,7 @@ def team(
     slug = resolve_slug(project)
     out = api.client().get(f"/projects/{slug}/team", since=when)
     header(f"{slug} · team")
+    console.print(f"[dim]{escape(sanitize.DATA_MARK)}[/dim]\n")
     people = out.get("people") or []
     unblocked = out.get("unblocked") or []
     dont = out.get("dont_touch") or []
@@ -212,35 +213,40 @@ def team(
     if not (people or unblocked or dont):
         console.print("Nothing new from your team.")
     for p in people:
-        agents = f" ({', '.join(p['agents'])})" if p.get("agents") else ""
-        console.print(f"[bold]{escape(p['name'])}[/bold]{escape(agents)}")
+        agents = f" ({', '.join(sanitize.name(a) for a in p['agents'])})" if p.get("agents") else ""
+        console.print(f"[bold]{escape(sanitize.name(p['name']))}[/bold]{escape(agents)}")
         if p.get("done"):
-            titles = "; ".join(f"#{t['number']} {t['title']}" for t in p["done"])
+            titles = "; ".join(
+                f"#{t['number']} {sanitize.one_line(t['title'], 80)}" for t in p["done"]
+            )
             console.print(f"  done      {escape(titles)}")
         for a in p.get("answers") or []:
-            console.print(f"  answered  #{a['task']['number']}: {escape(a['answer_line'])}")
+            line = escape(sanitize.quoted(a["answer_line"], 120))
+            console.print(f"  answered  #{a['task']['number']}: {line}")
         for c in p.get("rule_changes") or []:
-            console.print(f"  changed   {c['kind']} {escape(c['title'])}")
+            title = escape(sanitize.quoted(c["title"], 60))
+            console.print(f"  changed   {sanitize.one_line(c['kind'], 20)} {title}")
         if p.get("for_team"):
             more = (
                 f"  [dim]sqr checkin {p['for_team_hash']}[/dim]" if p.get("for_team_hash") else ""
             )
-            console.print(f"  for team  {escape(p['for_team'])}{more}")
+            console.print(f"  for team  {escape(sanitize.quoted(p['for_team']))}{more}")
     if unblocked:
         console.print("\n[bold]Ready now[/bold]")
         for u in unblocked:
-            by = f" ({u['by']})" if u.get("by") else ""
+            by = f" ({sanitize.name(u['by'])})" if u.get("by") else ""
             console.print(
-                f"  #{u['task']['number']} {escape(u['task']['title'])}: "
+                f"  #{u['task']['number']} {escape(sanitize.one_line(u['task']['title'], 80))}: "
                 f"#{u['waited_on']['number']}{escape(by)} is done"
             )
     if dont:
         console.print("\n[bold]Don't touch[/bold] [dim](colleagues are on it)[/dim]")
         for d in dont:
-            files = f": {', '.join(d['files'])}" if d.get("files") else ""
+            names = ", ".join(sanitize.path(f) for f in d["files"]) if d.get("files") else ""
+            files = f": {names}" if names else ""
             console.print(
-                f"  #{d['task']['number']} {escape(d['task']['title'])} "
-                f"({escape(d['person'])}){escape(files)}"
+                f"  #{d['task']['number']} {escape(sanitize.one_line(d['task']['title'], 80))} "
+                f"({escape(sanitize.name(d['person']))}){escape(files)}"
             )
     if out.get("pending_approval"):
         console.print(f"\n{out['pending_approval']} waiting for the owner's approval.")

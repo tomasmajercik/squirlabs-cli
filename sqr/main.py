@@ -10,6 +10,7 @@ from sqr.commands import (
     checkin,
     feedback,
     goals,
+    hub,
     integration,
     library,
     loop,
@@ -92,6 +93,7 @@ for _module in (
     checkin,  # checkin (worker B)
     integration,  # context, hook, install, uninstall (worker A)
     library,  # library list/show/diagram
+    hub,  # hub search/show (read only, 0.3.0)
     loop,  # checkout, _checkout-worker, handoff (worker C)
     feedback,  # feedback (#98)
 ):
