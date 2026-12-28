@@ -99,6 +99,23 @@ def fail_rate_limited(resp: httpx.Response) -> NoReturn:
     fail(f"Slow down: {_detail(resp)}", hint)
 
 
+def _is_local_server(base_url: str) -> bool:
+    """True for a dev server: the active env is `local` or the host is this machine."""
+    try:
+        host = httpx.URL(base_url).host
+        env = config.active_env_name(state.env)
+    except Exception:  # noqa: BLE001
+        return False
+    return env == "local" or host in ("localhost", "127.0.0.1", "::1")
+
+
+def _unreachable_hint(base_url: str) -> str:
+    if _is_local_server(base_url):
+        port = httpx.URL(base_url).port or 8000
+        return f"Is it running? (cd server && uvicorn app.main:app --port {port})"
+    return "Check your internet connection, or try again in a minute. Status: https://squirlabs.com"
+
+
 class Api:
     def __init__(self, base_url: str, token: str | None, as_me: bool) -> None:
         self.base_url = base_url
@@ -136,10 +153,7 @@ class Api:
                 method, url, json=json, params=params, headers=self._headers(), timeout=TIMEOUT
             )
         except (httpx.ConnectError, httpx.ConnectTimeout):
-            port = httpx.URL(self.base_url).port or 8000
-            message, hint = agent_id.unreachable(
-                self.base_url, f"Is it running? (cd server && uvicorn app.main:app --port {port})"
-            )
+            message, hint = agent_id.unreachable(self.base_url, _unreachable_hint(self.base_url))
             fail(message, hint)
         except httpx.HTTPError as e:
             fail(f"Request to {self.base_url} failed: {e.__class__.__name__}.")

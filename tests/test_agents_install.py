@@ -224,7 +224,9 @@ def test_codex_trust_notes_and_features_off(run: Run) -> None:
     r = run("install", "--agent", "codex")
     out = " ".join(r.stdout.split())
     assert "Then type /hooks in Codex and trust the sqr hooks" in out
-    assert "network_access = true" in out and "[sandbox_workspace_write]" in out
+    assert "$checkin and $checkout" in out and "Unrecognized command" in out
+    assert "[permissions.sqr.network]" in out and "approve each sqr command" in out
+    assert not (codex_dir() / "config.toml").exists()  # non-interactive: nothing written
     assert "Restart Codex" in out and "switched off" not in out
     (codex_dir() / "config.toml").write_text("[features]\nhooks = false\n")
     out2 = " ".join(run("install", "--agent", "codex").stdout.split())
@@ -485,7 +487,7 @@ def tty(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.usefixtures("tty")
 def test_interactive_numbers_and_names(run: Run) -> None:
-    r = run("install", input="2,gemini\n")
+    r = run("install", input="2,gemini\nn\n")
     assert r.exit_code == 0, r.stderr
     assert "Set up sqr for which agents?" in r.stdout
     assert (codex_dir() / "hooks.json").exists() and gemini_settings().exists()
@@ -495,14 +497,14 @@ def test_interactive_numbers_and_names(run: Run) -> None:
 @pytest.mark.usefixtures("tty")
 def test_interactive_default_is_all_found(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
     found(monkeypatch, "copilot", "codex")
-    run("install", input="\n")
+    run("install", input="\nn\n")
     assert copilot_file().exists() and (codex_dir() / "hooks.json").exists()
     assert not gemini_settings().exists()
 
 
 @pytest.mark.usefixtures("tty")
 def test_interactive_all_and_bad_answer_asks_again(run: Run) -> None:
-    r = run("install", input="bogus\nall\n")
+    r = run("install", input="bogus\nall\nn\n")
     assert "I don't know 'bogus'" in r.stdout
     assert copilot_file().exists() and gemini_settings().exists()
 

@@ -83,10 +83,11 @@ def command(name: str) -> str:
 
 
 _CODEX_STEPS = (
-    "approve the `sqr` command when Codex asks, or add this to ~/.codex/config.toml: "
-    "\\[sandbox_workspace_write] network_access = true"
+    "run `sqr install` in a normal terminal and answer yes to the Codex network question "
+    "(it adds a permissions profile to ~/.codex/config.toml), "
+    "or approve each sqr command when Codex asks."
 )
-CODEX_NETWORK_HINT = "Codex blocks network access for this command. A" + _CODEX_STEPS[1:]
+CODEX_NETWORK_HINT = "Codex blocks network access for this command. To fix it, " + _CODEX_STEPS
 CODEX_MAYBE_HINT = "If Codex blocks network access for this command: " + _CODEX_STEPS
 
 
@@ -113,10 +114,9 @@ def header_kind() -> str:
 
 
 def login_kind() -> str:
-    """What `sqr login` and `sqr init` send: the device's own token belongs to Claude Code unless
-    another agent is the caller (old behaviour: a plain terminal pairs as `claude`)."""
-    kind = header_kind()
-    return "claude" if kind == "unknown" else kind
+    """What `sqr login` and `sqr init` send: the real agent that runs them, or `unknown` from a
+    plain terminal, which means "the device itself" (it pairs the device, not an agent)."""
+    return header_kind()
 
 
 def env_session_id() -> str | None:

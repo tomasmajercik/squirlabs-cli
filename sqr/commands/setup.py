@@ -32,6 +32,20 @@ def _default_agent_name() -> str:
     return name.removesuffix(".local") or name
 
 
+def _device_part(name: str) -> str:
+    """The device of a stored name: `claude@Rocket` -> `Rocket`, `laptop` -> `laptop`."""
+    return name.split("@", 1)[1] if "@" in name else name
+
+
+def _print_next_steps() -> None:
+    console.print(
+        "Next: sqr install  (sets up hooks for Claude Code, Codex, ...), "
+        "then sqr init in a project.",
+        markup=False,
+        soft_wrap=True,
+    )
+
+
 def _read_owner_token() -> str:
     """Hidden prompt on a terminal; a plain line from stdin otherwise (no getpass warning)."""
     if sys.stdin.isatty():
@@ -50,8 +64,9 @@ POLL_NET_RETRIES = 3
 
 
 def _level() -> dict[str, str]:
-    """Headers of the calls made before there is a token. The device's own token belongs to
-    Claude Code unless another agent runs `sqr login`/`sqr init` (see agent_id.login_kind)."""
+    """Headers of the calls made before there is a token. `unknown` (a plain
+    terminal) pairs the device only; a real agent running `sqr login`/`sqr init` is named
+    (see agent_id.login_kind)."""
     return {"X-Sqr-Api": str(API_LEVEL), "X-Sqr-Agent": agent_id.login_kind()}
 
 
@@ -122,7 +137,8 @@ def _device_login(env: str, base_url: str, agent: str | None) -> None:
     data = config.load_credentials()
     data["profiles"][env].pop("owner_token", None)  # stale from local mode
     config.save_credentials(data)
-    ok(f"Paired as {paired['agent_name']} for {paired['email']}", soft_wrap=True)
+    ok(f"Paired this device ({_device_part(paired['agent_name'])}) with {paired['email']}.")
+    _print_next_steps()
 
 
 def _poll_token(base_url: str, device_code: str, interval: float, limit: float) -> dict[str, Any]:
@@ -178,7 +194,8 @@ def _owner_login(env: str, base_url: str, agent: str | None, owner_token: str | 
     config.set_profile_credentials(
         env, agent_name=created["name"], agent_token=created["token"], owner_token=owner_token
     )
-    ok(f"Logged in as agent '{created['name']}'. Acorns safe.")
+    ok(f"Paired this device ({_device_part(created['name'])}) with this local server.")
+    _print_next_steps()
 
 
 def login(
@@ -565,7 +582,20 @@ def _write_link(
         console.print("[dim]Set the top goal: sqr --as-me goal --edit[/dim]")
 
 
-INSTALL_HINT = "curl -fsSL https://squirlabs.com/install.sh | sh"
+INSTALL_HINT_UNIX = "curl -fsSL https://squirlabs.com/install.sh | sh"
+INSTALL_HINT_WINDOWS = (
+    'powershell -ExecutionPolicy ByPass -c "irm https://squirlabs.com/install.ps1 | iex"'
+)
+INSTALL_HINT = INSTALL_HINT_WINDOWS if sys.platform == "win32" else INSTALL_HINT_UNIX
+# No git needed: GitHub serves any branch, tag or commit as a zip (same source as the installers).
+INSTALL_SOURCE_URL = "https://github.com/tomasmajercik/squirlabs-cli/archive/{ref}.zip"
+
+
+def _install_source() -> str:
+    """SQR_INSTALL_SOURCE, else the zip of SQR_REF (default main)."""
+    return os.environ.get("SQR_INSTALL_SOURCE") or INSTALL_SOURCE_URL.format(
+        ref=os.environ.get("SQR_REF") or "main"
+    )
 
 
 def _installed_with_uv() -> bool:
@@ -595,24 +625,60 @@ def _refresh() -> None:
         pass
 
 
+def _editable_source() -> str | None:
+    """The folder sqr runs from when it is an editable install (`uv tool install -e ./cli`)."""
+    try:
+        import json
+        from importlib.metadata import distribution
+
+        raw = distribution("sqr").read_text("direct_url.json")
+        data = json.loads(raw) if raw else {}
+        if isinstance(data, dict) and (data.get("dir_info") or {}).get("editable"):
+            return str(data.get("url") or "").removeprefix("file://") or "?"
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
 def update() -> None:
     """Upgrade sqr to the latest version (uv tool installs only)."""
-    if not _installed_with_uv():
+    editable = _editable_source()
+    if editable is not None:
         console.print(
-            f"sqr wasn't installed with uv. Update with: {INSTALL_HINT}",
+            f"sqr runs from your own folder ({editable}), an editable install. "
+            "Update that folder (git pull) instead; sqr update changes nothing.",
+            markup=False,
+            soft_wrap=True,
+        )
+        raise typer.Exit(0)
+    if not _installed_with_uv():
+        hint = INSTALL_HINT_WINDOWS if sys.platform == "win32" else INSTALL_HINT_UNIX
+        console.print(
+            f"sqr wasn't installed with uv. Update with: {hint}",
             markup=False,
             soft_wrap=True,
         )
         _refresh()
         raise typer.Exit(1)
     uv = shutil.which("uv") or "uv"
-    code = subprocess.run([uv, "tool", "upgrade", "sqr"]).returncode
+    code = subprocess.run(
+        [
+            uv,
+            "tool",
+            "install",
+            "--force",
+            "--reinstall",
+            "--refresh",
+            "--python",
+            "3.12",
+            _install_source(),
+        ]
+    ).returncode
     if code == 0:
         _refresh()
     elif sys.platform == "win32":  # a running sqr.exe can't be replaced
         console.print(
-            "Upgrade failed. In a new PowerShell window run: "
-            "irm https://squirlabs.com/install.ps1 | iex",
+            f"Upgrade failed. Close sqr and run: {INSTALL_HINT_WINDOWS}",
             markup=False,
             soft_wrap=True,
         )

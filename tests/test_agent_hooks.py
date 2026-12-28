@@ -380,6 +380,9 @@ def test_end_to_end_with_a_fake_agent(
     server = serve()
     point_config(server.url)
     assert run("install", "--agent", kind).exit_code == 0
+    assert server.agents == [kind]  # install announced the agent once, so the server lists it
+    server.agents.clear()
+    server.hits.clear()
     started = fake_agent(kind, "start", project)
     assert started.returncode == 0, started.stderr
     doc = json.loads(started.stdout)

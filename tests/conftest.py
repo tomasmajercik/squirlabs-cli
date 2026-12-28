@@ -7,18 +7,28 @@
 Mock HTTP with the `respx_mock` fixture (from respx), against API_URL.
 """
 
+import os
 import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from typer.testing import CliRunner, Result
 
-from sqr import config, paths
-from sqr.constants import API_LEVEL
-from sqr.main import app
-from sqr.state import state
+# GitHub Actions sets GITHUB_ACTIONS (and CI) which makes Typer force Rich terminal and colour
+# output, so `--help` text gets ANSI codes and asserts like `"--top-goal" in help` fail. Typer
+# reads these when it is imported, so fix the environment before the import below.
+for _var in ("GITHUB_ACTIONS", "FORCE_COLOR", "PY_COLORS", "TERMINAL_WIDTH"):
+    os.environ.pop(_var, None)
+os.environ["NO_COLOR"] = "1"
+os.environ["_TYPER_FORCE_DISABLE_TERMINAL"] = "1"
+
+from typer.testing import CliRunner, Result  # noqa: E402
+
+from sqr import config, paths  # noqa: E402
+from sqr.constants import API_LEVEL  # noqa: E402
+from sqr.main import app  # noqa: E402
+from sqr.state import state  # noqa: E402
 
 API_URL = "http://sqr.test"
 AGENT_TOKEN = "agent-token"

@@ -171,13 +171,55 @@ def _fake_run(calls: list[list[str]], listing: str) -> Callable[..., Any]:
     return fake
 
 
+@pytest.fixture(autouse=True)
+def _not_editable(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The test venv installs sqr editable; `sqr update` tests are about real uv tool installs.
+    monkeypatch.setattr(setup, "_editable_source", lambda: None)
+
+
+def test_update_editable_install_changes_nothing(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(setup, "_editable_source", lambda: "/work/cli")
+    called: list[object] = []
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: called.append(a))
+    r = run("update")
+    assert r.exit_code == 0
+    assert "editable install" in r.stdout and "/work/cli" in r.stdout
+    assert called == []
+
+
+def test_editable_source_reads_the_real_metadata() -> None:
+    # In this repo's venv sqr is installed editable from this folder.
+    found = setup._editable_source()
+    assert found is None or "cli" in found
+
+
 def test_update_with_uv(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[list[str]] = []
     monkeypatch.setattr(setup.shutil, "which", lambda _n: "/bin/uv")
     monkeypatch.setattr(subprocess, "run", _fake_run(calls, "sqr v0.1.0\n- sqr\n"))
     r = run("update")
-    assert ["/bin/uv", "tool", "upgrade", "sqr"] in calls
+    install = next(c for c in calls if c[1:3] == ["tool", "install"])
+    assert install == [
+        "/bin/uv", "tool", "install", "--force", "--reinstall", "--refresh", "--python", "3.12",
+        "https://github.com/tomasmajercik/squirlabs-cli/archive/main.zip",
+    ]  # fmt: skip
+    assert all(c[1:3] != ["tool", "upgrade"] for c in calls)
     assert r.exit_code == 3
+
+
+def test_update_source_follows_sqr_ref_and_override(
+    run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[list[str]] = []
+    monkeypatch.setattr(setup.shutil, "which", lambda _n: "/bin/uv")
+    monkeypatch.setattr(subprocess, "run", _fake_run(calls, "sqr v0.1.0\n- sqr\n"))
+    monkeypatch.setenv("SQR_REF", "v0.3.0")
+    run("update")
+    assert calls[-1][-1].endswith("/archive/v0.3.0.zip")
+    monkeypatch.setenv("SQR_INSTALL_SOURCE", "/tmp/x.zip")
+    calls.clear()
+    run("update")
+    assert [c for c in calls if c[1:3] == ["tool", "install"]][0][-1] == "/tmp/x.zip"
 
 
 def test_update_without_uv_tool(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -187,7 +229,7 @@ def test_update_without_uv_tool(run: Run, monkeypatch: pytest.MonkeyPatch) -> No
     r = run("update")
     assert "sqr wasn't installed with uv" in r.stdout
     assert "curl -fsSL https://squirlabs.com/install.sh | sh" in r.stdout
-    assert all(c[1:3] != ["tool", "upgrade"] for c in calls)
+    assert all(c[1:3] != ["tool", "install"] for c in calls)
 
 
 def test_update_no_uv_on_path(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -221,7 +263,7 @@ def _update_calls(monkeypatch: pytest.MonkeyPatch, upgrade_code: int) -> list[li
         calls.append(cmd)
         if cmd[1:3] == ["tool", "list"]:
             return SimpleNamespace(returncode=0, stdout="sqr v0.1.0\n- sqr\n")
-        if cmd[1:3] == ["tool", "upgrade"]:
+        if cmd[1:3] == ["tool", "install"]:
             return SimpleNamespace(returncode=upgrade_code, stdout="")
         return SimpleNamespace(returncode=0, stdout="")
 
@@ -243,7 +285,7 @@ def test_update_no_refresh_when_upgrade_fails(run: Run, monkeypatch: pytest.Monk
     calls = _update_calls(monkeypatch, 2)
     r = run("update")
     assert r.exit_code == 2
-    assert all("--refresh" not in c for c in calls)
+    assert ["/bin/sqr", "install", "--refresh"] not in calls
 
 
 def test_update_not_uv_still_refreshes(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -272,4 +314,7 @@ def test_update_failure_on_windows_prints_fallback(
     monkeypatch.setattr(subprocess, "run", _fake_run(calls, "sqr v0.1.0\n- sqr\n"))
     r = run("update")
     assert r.exit_code == 3
-    assert "install.ps1 | iex" in r.stdout
+    out = " ".join(r.stdout.split())
+    assert (
+        'powershell -ExecutionPolicy ByPass -c "irm https://squirlabs.com/install.ps1 | iex"' in out
+    )

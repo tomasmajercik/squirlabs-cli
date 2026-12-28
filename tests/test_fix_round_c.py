@@ -52,8 +52,9 @@ def test_codex_sandbox_connection_error_says_what_to_do(
     err = " ".join(capsys.readouterr().err.split())
     assert f"Can't reach the server at {API_URL}." in err
     assert lead in err
-    assert "pprove the `sqr` command when Codex asks" in err
-    assert "[sandbox_workspace_write] network_access = true" in err
+    assert "run `sqr install` in a normal terminal" in err
+    assert "approve each sqr command when Codex asks" in err
+    assert "sandbox_workspace_write" not in err
 
 
 @pytest.mark.usefixtures("logged_in")

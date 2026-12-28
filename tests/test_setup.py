@@ -31,7 +31,8 @@ def test_login_stores_credentials_privately(
     monkeypatch.setenv("SQR_OWNER_TOKEN", "own-1")
     result = run("--env", "local", "login", "--agent", "work laptop", "--url", API_URL)
     assert result.exit_code == 0, result.stderr
-    assert "Logged in as agent 'work laptop'. Acorns safe." in result.stdout
+    assert "Paired this device (work laptop)" in result.stdout
+    assert "Next: sqr install" in " ".join(result.stdout.split())
     assert "tok-1" not in result.stdout + result.stderr
     assert route.calls.last.request.headers["Authorization"] == "Bearer own-1"
     assert json.loads(route.calls.last.request.content) == {"name": "work laptop"}

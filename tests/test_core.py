@@ -3,6 +3,7 @@
 import os
 import stat
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -11,7 +12,8 @@ import pytest
 import respx
 import typer
 
-from sqr import api, config, project
+from sqr import api, config, paths, project
+from sqr.constants import API_LEVEL
 from sqr.state import state
 from tests.conftest import AGENT_TOKEN, API_URL, OWNER_TOKEN
 
@@ -118,7 +120,24 @@ def test_server_down(respx_mock: respx.MockRouter, capsys: pytest.CaptureFixture
     respx_mock.get(f"{API_URL}/x").mock(side_effect=httpx.ConnectError("refused"))
     with pytest.raises(typer.Exit):
         api.client().get("/x")
-    assert "Can't reach the server" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "Can't reach the server" in err and "uvicorn app.main:app --port" in err
+
+
+@pytest.mark.usefixtures("logged_in")
+def test_server_down_hosted_env_has_no_dev_hint(
+    respx_mock: respx.MockRouter, capsys: pytest.CaptureFixture[str]
+) -> None:
+    url = "https://api.example.com"
+    config.save_config({"active_env": "prod", "profiles": {"prod": {"api_url": url}}})
+    config.set_profile_credentials("prod", agent_name="a", agent_token="t")
+    paths.write_json(paths.server_api_path(), {url: {"level": API_LEVEL, "at": time.time()}})
+    respx_mock.get(f"{url}/x").mock(side_effect=httpx.ConnectError("refused"))
+    with pytest.raises(typer.Exit):
+        api.Api(url, "t", as_me=False).get("/x")
+    err = " ".join(capsys.readouterr().err.split())
+    assert "Can't reach the server" in err and "uvicorn" not in err
+    assert "Check your internet connection" in err
 
 
 def test_not_logged_in(capsys: pytest.CaptureFixture[str]) -> None:

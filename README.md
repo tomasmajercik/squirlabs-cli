@@ -13,13 +13,13 @@ macOS, Linux and WSL:
 curl -fsSL https://squirlabs.com/install.sh | sh
 ```
 
-Windows (PowerShell, no administrator needed; works in Windows Terminal and from cmd via `powershell`):
+Windows (works in cmd, PowerShell and Windows Terminal; no administrator, no git needed):
 
 ```
-irm https://squirlabs.com/install.ps1 | iex
+powershell -ExecutionPolicy ByPass -c "irm https://squirlabs.com/install.ps1 | iex"
 ```
 
-Both accept `SQR_REF` (git ref) and `SQR_INSTALL_SOURCE` (another source). Open a new terminal
+Both accept `SQR_REF` (branch, tag or commit) and `SQR_INSTALL_SOURCE` (another source). Open a new terminal
 afterwards if `sqr` is not found. On Windows the config lives in `%LOCALAPPDATA%\sqr` (or
 `$XDG_CONFIG_HOME\sqr` if you set it), and `sqr install` writes the full path of `sqr.exe` into the
 hooks (with forward slashes, so Git Bash, cmd and PowerShell all read it). Claude Code on Windows
@@ -28,7 +28,7 @@ needs Git for Windows. In WSL, install and use sqr as on Linux, separately from 
 Or manually, with [uv](https://docs.astral.sh/uv/) (Python 3.12, which uv can fetch for you) and [Claude Code](https://claude.com/claude-code) installed:
 
 ```
-uv tool install --python 3.12 git+https://github.com/tomasmajercik/squirlabs-cli
+uv tool install --python 3.12 https://github.com/tomasmajercik/squirlabs-cli/archive/main.zip
 ```
 
 Check it worked with `sqr --version`.
@@ -36,12 +36,22 @@ Check it worked with `sqr --version`.
 ## Quick start
 
 ```
-sqr login                  # opens the browser to pair this machine with your account
-sqr install                # Claude Code hooks + the /checkin and /checkout commands
+sqr login                  # 1. opens the browser to pair this machine (the device) with your account
+sqr install                # 2. hooks and /checkin, /checkout for the agents found here (Claude Code, Codex, ...)
 cd <your project>
 sqr init                   # link this folder to a project
 claude
 ```
+
+`sqr login` only pairs the device. The agents (Claude Code, Codex, Gemini CLI, Copilot CLI) are set up
+by `sqr install`, which asks which ones (Enter = all found).
+
+In Codex type `$checkin` and `$checkout` instead of `/checkin` and `/checkout`. Codex blocks the
+network in its shell by default, so `sqr install` asks once: "Let Codex's shell commands reach the
+sqr server? [Y/n]". Answer yes in a normal terminal (it adds a permissions profile to
+`~/.codex/config.toml`; file writes stay limited to the project). Without it, approve each sqr command
+when Codex asks. On Windows Codex also offers to set up its sandbox the first time it starts
+(administrator prompt, a few minutes): accept it.
 
 Inside Claude Code:
 
@@ -108,7 +118,7 @@ these numbers.
 sqr update
 ```
 
-This runs `uv tool upgrade sqr`, then refreshes the Claude Code hooks and slash commands automatically (only if you had run `sqr install` before). There is no need to re-run `sqr install` after an update. If sqr was not installed with uv, it tells you to re-run the install script.
+This reinstalls sqr from the latest `main` zip (`uv tool install --force --reinstall --refresh`, no git needed; `SQR_REF` picks another ref), then refreshes the Claude Code hooks and slash commands automatically (only if you had run `sqr install` before). There is no need to re-run `sqr install` after an update. If sqr was not installed with uv, it tells you to re-run the install script. On Windows a running `sqr.exe` cannot replace itself: if the update fails, run the PowerShell install line above.
 
 ## Commands
 
@@ -116,7 +126,7 @@ This runs `uv tool upgrade sqr`, then refreshes the Claude Code hooks and slash 
 | --- | --- |
 | `login`, `logout` | Pair this machine with your account, or forget the stored credentials |
 | `init` | Link the current folder to a project. Without a terminal (or with `-y`) it never prompts: `sqr init --space S --project slug --name "Name" -y`. Missing values get defaults (your only space, the folder name) and each default is printed. An existing `.sqr` is left alone unless `--force`. The top goal is set by you, not an agent (`sqr --as-me goal --edit`). |
-| `update` | Upgrade sqr |
+| `update` | Reinstall sqr from the latest zip |
 | `install`, `uninstall` | Add or remove the Claude Code hooks and slash commands |
 | `checkin [hash] [--open]`, `checkout [note] [--stdin]` | The session loop (see above). `checkin` also shows question options (recommended one marked, answer command per option) and setup proposals |
 | `context` | Print the brief that new sessions start with |

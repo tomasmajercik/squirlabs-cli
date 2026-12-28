@@ -12,7 +12,7 @@ LABELS = {
     "codex": "Codex",
     "gemini": "Gemini CLI",
     "copilot": "Copilot CLI",
-    "unknown": "Unknown agent",
+    "unknown": "Terminal",
 }
 
 
@@ -37,6 +37,7 @@ class Result:
     rules_removed: list[Path] = field(
         default_factory=list
     )  # our block removed from these (uninstall)
+    config_removed: list[Path] = field(default_factory=list)  # our lines removed from these
 
     @property
     def anything(self) -> bool:
@@ -47,6 +48,7 @@ class Result:
             or self.renamed
             or self.rules
             or self.rules_removed
+            or self.config_removed
         )
 
 

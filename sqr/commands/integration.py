@@ -132,13 +132,16 @@ def _choose(
         return seen or adapters[:1]
     if setup._stdin_is_tty():  # noqa: SLF001
         while True:
+            names = ", ".join(a.label for a in seen) or "none found"
             text = str(
                 typer.prompt(
-                    "Set up sqr for which agents? (numbers like 1,3, names, or all)",
-                    default="all found",
+                    f"Set up sqr for which agents? Press Enter for all found ({names}), "
+                    "or type numbers like 1,3 or names",
+                    default="",
+                    show_default=False,
                 )
             )
-            if text.strip().lower() in ("all found", "found"):
+            if text.strip().lower() in ("", "all found", "found"):
                 return seen or adapters[:1]
             try:
                 chosen = _parse_choice(text, adapters)
@@ -204,6 +207,50 @@ def _print_todo(notes: list[tuple[Adapter, list[str]]]) -> None:
                 console.print(f"        {escape(extra)}", soft_wrap=True)
 
 
+def _codex_network(adapter: Adapter, refresh: bool, quiet: bool = False) -> list[str]:
+    """Codex only: the network profile in its config.toml (asked once; never on --refresh)."""
+    from sqr.agents.codex import CodexAdapter
+    from sqr.commands import setup
+
+    if not isinstance(adapter, CodexAdapter):
+        return []
+    if refresh:
+        st = adapter.network_status()
+        if st.kind == "missing":
+            return ["Codex shell commands can't reach sqr yet: run `sqr install --agent codex`."]
+        return []
+
+    def ask(question: str) -> bool:
+        return bool(typer.confirm(question, default=True))
+
+    interactive = setup._stdin_is_tty()  # noqa: SLF001
+    if quiet and not interactive and adapter.network_status().kind == "missing":
+        return []  # nothing changed and nobody to ask: the earlier run already said it
+    message, notes = adapter.network_setup(ask if interactive else None)
+    if message:
+        ok(escape(message), soft_wrap=True)
+    return notes
+
+
+def _announce(kind: str) -> None:
+    """Best effort: one authenticated call as this agent, so the server lists it on this device.
+    Short timeout, no output, never raises."""
+    try:
+        import httpx
+
+        from sqr import config
+        from sqr.state import state
+
+        prof = config.get_profile(state.env)
+        if not prof.agent_token:
+            return
+        client = api.Api(prof.api_url, prof.agent_token, as_me=False)
+        client.agent = kind
+        httpx.get(f"{prof.api_url}/auth/me", headers=client._headers(), timeout=2.0)  # noqa: SLF001
+    except Exception:  # noqa: BLE001 - never breaks an install
+        return
+
+
 def _refresh(adapters: list[Adapter]) -> None:
     todo: list[tuple[Adapter, list[str]]] = []
     failed = False
@@ -221,9 +268,10 @@ def _refresh(adapters: list[Adapter]) -> None:
         if res.anything:
             ok(f"{adapter.label}: hooks, commands and instructions updated.")
             _report_old_commands(res)
-            todo.append((adapter, adapter.refresh_notes(res)))
+            todo.append((adapter, adapter.refresh_notes(res) + _codex_network(adapter, True)))
         else:
             ok(f"{adapter.label}: everything is up to date.")
+            todo.append((adapter, _codex_network(adapter, True)))
     if not done:
         sys.stderr.write("sqr is not set up for any agent; nothing to refresh.\n")
     _print_todo(todo)
@@ -284,7 +332,10 @@ def install_cmd(
             failed = True
             continue
         _report_install(adapter, result, multi)
-        todo.append((adapter, adapter.trust_notes(result)))
+        notes = adapter.trust_notes(result)
+        notes += _codex_network(adapter, False, quiet=not result.anything)
+        todo.append((adapter, notes))
+        _announce(adapter.kind)
     _print_todo(todo)
     if failed:
         raise typer.Exit(1)
@@ -326,6 +377,8 @@ def uninstall_cmd(
             for path in result.removed:
                 if path.stem not in install.OLD_COMMAND_NAMES:
                     ok(f"Removed {escape(_tilde(path))}", soft_wrap=True)
+            for path in result.config_removed:
+                ok(f"Network profile removed from {escape(_tilde(path))}", soft_wrap=True)
             for path in result.rules_removed:
                 ok(
                     f"Instructions for the agent removed from {escape(_tilde(path))}",

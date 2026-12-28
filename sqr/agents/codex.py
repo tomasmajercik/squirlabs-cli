@@ -3,11 +3,12 @@ rules in $CODEX_HOME/AGENTS.md."""
 
 import json
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from sqr import install, paths
-from sqr.agents import files, jsonhooks, skills, texts
+from sqr.agents import codexconfig, files, jsonhooks, skills, texts
 from sqr.agents.base import Adapter, InstallError, Result
 
 START_MATCHER = "startup|resume|clear|compact"
@@ -20,11 +21,9 @@ SPECS: list[jsonhooks.Spec] = [
     ("SessionEnd", "", "session-end", END_EXTRA),
 ]
 HOOK_NAMES = tuple(s[2] for s in SPECS)
-NETWORK_NOTE = (
-    "To let `sqr` reach its server from Codex's shell, approve each `sqr` command when Codex "
-    "asks, or add this to {config} (sqr never edits that file):\n"
-    "    [sandbox_workspace_write]\n"
-    "    network_access = true"
+NETWORK_QUESTION = (
+    "Let Codex's shell commands reach the sqr server? This sets a permissions profile in "
+    "{config} (shell commands may use the network; file writes stay limited to the project)."
 )
 
 
@@ -130,8 +129,57 @@ class CodexAdapter(Adapter):
         skills.write(result)
         return result
 
+    def config_path(self) -> Path:
+        return self.home() / "config.toml"
+
+    def network_status(self) -> codexconfig.Status:
+        return codexconfig.status(self.config_path())
+
+    def network_setup(self, ask: Callable[[str], bool] | None) -> tuple[str | None, list[str]]:
+        """Let Codex's shell commands reach the sqr server. `ask` is None when nobody can answer.
+        Returns (what was done, notes for the user)."""
+        config = _config_hint(self.home())
+        st = self.network_status()
+        if st.kind == "ok":
+            return None, []
+        if st.kind == "other_profile":
+            return None, [
+                f"Codex shell commands have no network under your permissions profile "
+                f"'{st.profile}'. To let `sqr` reach its server, add this to {config} "
+                f"(sqr leaves your profile alone), or approve each sqr command when Codex asks:\n"
+                + codexconfig.other_profile_hint(st.profile)
+            ]
+        if st.kind in ("conflict", "unreadable"):
+            why = (
+                "has a [permissions.sqr] profile that sqr did not write"
+                if st.kind == "conflict"
+                else "could not be read as TOML"
+            )
+            return None, [
+                f"{config} {why}, so sqr left it alone. To let `sqr` reach its server from "
+                "Codex, give your default profile network access, or approve each sqr command "
+                "when Codex asks."
+            ]
+        if (
+            ask is not None
+            and ask(NETWORK_QUESTION.format(config=config))
+            and codexconfig.apply(self.config_path())
+        ):
+            return (
+                f"Codex shell commands may use the network now: permissions profile 'sqr' "
+                f"written to {config} (file writes stay limited to the project).",
+                [],
+            )
+        return None, [
+            f"To let `sqr` reach its server from Codex's shell, add this to {config}:\n"
+            + codexconfig.manual_toml()
+            + "\nor approve each sqr command when Codex asks."
+        ]
+
     def uninstall(self) -> Result:
         result = Result()
+        if codexconfig.remove(self.config_path()):
+            result.config_removed.append(self.config_path())
         data = files.load_json_object(self.hooks_path())
         if data is not None and jsonhooks.strip(data, install.parse_hook):
             if data:
@@ -157,8 +205,20 @@ class CodexAdapter(Adapter):
                 "Restart Codex so it loads the hooks.",
                 "Then type /hooks in Codex and trust the sqr hooks "
                 "(once; again after sqr changes them).",
-                NETWORK_NOTE.format(config=_config_hint(self.home())),
+                "In Codex, type $checkin and $checkout (not /checkin: Codex says "
+                '"Unrecognized command").',
             ]
+            if paths.is_windows():
+                notes.append(
+                    "On Windows, Codex offers to set up its sandbox the first time it starts "
+                    "(administrator prompt, takes a few minutes): accept it."
+                )
+        if _legacy_sandbox_mode(self.home() / "config.toml"):
+            notes.append(
+                f"{_config_hint(self.home())} sets `sandbox_mode` at the top: with it Codex "
+                "uses its "
+                "old sandbox settings and ignores the network profile. Remove that line."
+            )
         if _hooks_switched_off(self.home() / "config.toml"):
             notes.insert(
                 0,
@@ -181,6 +241,15 @@ def _config_hint(home: Path) -> str:
     from sqr.agents.base import tilde
 
     return tilde(home / "config.toml")
+
+
+def _legacy_sandbox_mode(config: Path) -> bool:
+    """A top-level `sandbox_mode` makes Codex use the legacy keys, not default_permissions."""
+    try:
+        data = tomllib.loads(config.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return "sandbox_mode" in data
 
 
 def _hooks_switched_off(config: Path) -> bool:

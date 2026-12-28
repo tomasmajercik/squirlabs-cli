@@ -74,9 +74,9 @@ def test_env_beats_the_fallback(home: Path, monkeypatch: pytest.MonkeyPatch) -> 
     assert agent_id.detect() == "claude"
 
 
-def test_login_kind_is_claude_for_a_plain_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_login_kind_is_unknown_for_a_plain_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
     assert agent_id.header_kind() == "unknown"
-    assert agent_id.login_kind() == "claude"
+    assert agent_id.login_kind() == "unknown"
     monkeypatch.setenv("COPILOT_CLI", "1")
     assert agent_id.login_kind() == "copilot"
 
@@ -158,7 +158,7 @@ def test_every_request_sends_the_agent(
     )
 
 
-def test_login_start_sends_claude_from_a_plain_terminal(
+def test_login_start_sends_unknown_from_a_plain_terminal(
     respx_mock: respx.MockRouter,
     run,  # noqa: ANN001
     monkeypatch: pytest.MonkeyPatch,
@@ -173,4 +173,4 @@ def test_login_start_sends_claude_from_a_plain_terminal(
     )
     run("login")
     assert start.called
-    assert start.calls.last.request.headers["X-Sqr-Agent"] == "claude"
+    assert start.calls.last.request.headers["X-Sqr-Agent"] == "unknown"

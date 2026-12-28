@@ -72,7 +72,8 @@ def test_device_flow_pending_then_paired(
     assert r.exit_code == 0, r.stderr
     assert "Open this page and approve: http://console.test/pair?code=ABCD-2345" in r.stdout
     assert "Code: ABCD-2345" in r.stdout
-    assert "Paired as qa laptop for me@example.com" in r.stdout
+    assert "Paired this device (qa laptop) with me@example.com." in r.stdout
+    assert "Next: sqr install" in " ".join(r.stdout.split())
     assert token.call_count == 3
     assert _no_wait == [3.0, 3.0]
     assert json.loads(start_route.calls.last.request.content) == {"agent_name": "qa laptop"}
@@ -208,7 +209,7 @@ def test_device_flag_forces_flow_on_local_server(respx_mock: respx.MockRouter, r
     respx_mock.post(f"{API_URL}/device/token").mock(return_value=httpx.Response(200, json=PAIRED))
     r = run("login", "--device")
     assert r.exit_code == 0, r.stderr
-    assert "Paired as" in r.stdout
+    assert "Paired this device" in r.stdout
 
 
 @pytest.mark.parametrize("auth", ["local", None])
