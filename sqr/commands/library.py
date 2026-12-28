@@ -2,7 +2,7 @@
 
 import sys
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, NoReturn
 
 import typer
 from rich.markup import escape
@@ -10,7 +10,7 @@ from rich.markup import escape
 from sqr import api, tips
 from sqr.clean import clean
 from sqr.project import InvalidLink, linked_slug, resolve_slug
-from sqr.ui import console, fail, ok
+from sqr.ui import console, err_console, fail, ok
 
 library_app = typer.Typer(
     help="Rules and workflows. Items are named by their number. Add and edit them yourself.",
@@ -24,6 +24,50 @@ AllInSpaceOpt = Annotated[
     bool, typer.Option("--all-in-space", help="Also apply it to the other projects of the space.")
 ]
 NumberArg = Annotated[int, typer.Argument(metavar="N", help="The item's number (rule 3 = 3).")]
+MineOpt = Annotated[
+    bool,
+    typer.Option(
+        "--mine",
+        help="In a shared project: the number is in YOUR library, not a rule of the owner.",
+    ),
+]
+
+OWNER_ONLY_HINT = "In a shared project only the owner changes rules. Propose it instead:"
+
+
+def _project_rule(client: api.Api, number: int, slug: str | None = None) -> dict[str, Any] | None:
+    """The rule with this number in the linked project's library when the caller may not edit
+    rules there (a shared project, not the owner). Those numbers are the owner's, not yours."""
+    if slug is None:
+        try:
+            slug = linked_slug()
+        except InvalidLink:
+            return None
+    if not slug:
+        return None
+    try:
+        data = client.get(f"/projects/{slug}/library")
+    except (typer.Exit, SystemExit):
+        return None
+    if not isinstance(data, dict) or data.get("can_edit_rules") is not False:
+        return None
+    for r in data.get("rules") or []:
+        found = r.get("item", r)
+        if found.get("number") == number:
+            return found
+    return None
+
+
+def _refuse_owner_rule(number: int, slug: str | None) -> NoReturn:
+    err_console.print(f"[red]✗[/red] {OWNER_ONLY_HINT}")
+    err_console.print(
+        f'  [dim]sqr propose rule-change {number} --body-file <file> --why "<why>"[/dim]'
+    )
+    err_console.print(
+        f"  [dim]Rule numbers here are the owner's. To edit your own item {number}, "
+        f"add --mine.[/dim]"
+    )
+    raise typer.Exit(1)
 
 
 def find_item(client: api.Api, number: int) -> dict[str, Any]:
@@ -85,22 +129,41 @@ def list_items(
     workflow = data.get("workflow")
     if workflow and "item" in workflow:  # 0.2.0 servers wrap it
         workflow = workflow["item"]
-    if not rules and not workflow:
+    people = data.get("workflows") or []
+    if not rules and not workflow and not people:
         console.print("No rules or workflow apply to this project.")
         tips.show("library_list", client=client)
         return
+    if rules and people and not data.get("can_edit_rules"):
+        owner = next((p for p in people if p.get("role") == "owner"), None)
+        who = f"{owner['user_name']}'s" if owner and owner.get("user_name") else "the owner's"
+        console.print(f"  [bold]Rules ({escape(who)} library, numbers are the owner's)[/bold]")
     for r in rules:
         console.print(_line(r.get("item", r)))
-    if workflow:
+    if people:
+        console.print("  [bold]Workflows by person[/bold]")
+        for p in people:
+            wf = p.get("workflow")
+            name = "you" if p.get("mine") else escape(str(p.get("user_name") or "?"))
+            title = escape(str(wf["title"])) if wf else "[dim]none[/dim]"
+            console.print(f"    {name} ({p.get('role')}): {title}")
+        if data.get("can_set_workflow"):
+            console.print("  [dim]Set yours: sqr library workflow <n>|none[/dim]")
+        if data.get("can_propose_rules") and not data.get("can_edit_rules"):
+            console.print('  [dim]Propose a rule: sqr propose rule "<title>" --body-file <f>[/dim]')
+    elif workflow:
         console.print(_line(workflow))
     console.print(f"  [dim]{data.get('lines', 0)} lines, {data.get('chars', 0)} characters[/dim]")
     tips.show("library_list", client=client)
 
 
 @library_app.command("show")
-def show(number: NumberArg) -> None:
+def show(number: NumberArg, mine: MineOpt = False) -> None:
     """Print one rule or workflow: its text and, for a workflow, its diagram."""
-    item = find_item(api.client(), number)
+    client = api.client()
+    item = None if mine else _project_rule(client, number)
+    if item is None:
+        item = find_item(client, number)
     console.print(f"{item['kind']} {item['number']}: {escape(str(item['title']))}", soft_wrap=True)
     if item.get("agent_name"):
         state = "unverified" if item.get("needs_verify") else "verified"
@@ -119,6 +182,7 @@ def show(number: NumberArg) -> None:
 @library_app.command("diagram")
 def diagram(
     number: NumberArg,
+    mine: MineOpt = False,
     text: Annotated[
         str | None,
         typer.Option("--text", help="The text hash the diagram was drawn from (from the brief)."),
@@ -131,6 +195,8 @@ def diagram(
     if not mmd.strip():
         fail("The diagram is empty. Nothing saved.", "Pipe the Mermaid text in on stdin.")
     client = api.client()
+    if not mine and _project_rule(client, number) is not None:
+        _refuse_owner_rule(number, None)
     item = find_item(client, number)
     if item["kind"] != "workflow":
         fail(f"Rule {number} has no diagram: only workflows do.")
@@ -221,14 +287,24 @@ def edit(
     stdin: StdinOpt = False,
     file: FileOpt = None,
     title: TitleOpt = None,
+    mine: MineOpt = False,
 ) -> None:
-    """Change the text (and title) of a rule or workflow. The owner sees it as changed by you."""
+    """Change the text (and title) of a rule or workflow in your library."""
     text = _body(stdin, file, required=title is None)
-    update_item(number, text, title)
+    update_item(number, text, title, mine=mine)
 
 
-def update_item(number: int, text: str | None, title: str | None) -> None:
+def update_item(
+    number: int,
+    text: str | None,
+    title: str | None,
+    *,
+    mine: bool = False,
+    project: str | None = None,
+) -> None:
     client = api.client()
+    if not mine and _project_rule(client, number, project) is not None:
+        _refuse_owner_rule(number, project)
     item = find_item(client, number)
     body: dict[str, Any] = {}
     if text is not None:
@@ -240,7 +316,7 @@ def update_item(number: int, text: str | None, title: str | None) -> None:
             fail("The title is empty.")
         body["title"] = title.strip()
     client.patch(f"/library/{item['id']}", body)  # a 409 (changed meanwhile) is passed through
-    ok(f"Updated {item['kind']} {number}. The owner sees it as changed by you.")
+    ok(f"Updated {item['kind']} {number}.")
     _link_hint(number, item["kind"])
 
 
@@ -256,6 +332,29 @@ def use(number: NumberArg, project: ProjectOpt = None, all_in_space: AllInSpaceO
     else:
         client.post(f"/projects/{slug}/library/rules", {"item_id": item["id"], **extra})
     ok(f"{item['kind'].capitalize()} {number} now applies to {slug}.")
+
+
+@library_app.command("workflow")
+def set_workflow(
+    number: Annotated[
+        str, typer.Argument(metavar="N|none", help="Number of a workflow of yours, or `none`.")
+    ],
+    project: ProjectOpt = None,
+) -> None:
+    """Set your own workflow for this project (in a shared project everyone has their own)."""
+    slug = resolve_slug(project)
+    client = api.client()
+    if number.strip().lower() == "none":
+        client.put(f"/projects/{slug}/library/workflow", {"workflow_id": None})
+        ok(f"You no longer use a workflow in {slug}.")
+        return
+    if not number.strip().isdigit():
+        fail(f"'{number}' is not a workflow number.", "Use a number or `none`.")
+    item = find_item(client, int(number))
+    if item["kind"] != "workflow":
+        fail(f"Number {number} is a rule, not a workflow.")
+    client.put(f"/projects/{slug}/library/workflow", {"workflow_id": item["id"]})
+    ok(f"Workflow {number} is now your workflow in {slug}.")
 
 
 @library_app.command("history")

@@ -79,7 +79,7 @@ def test_edit_sends_base_hash_and_title(respx_mock: respx.MockRouter, run: Run) 
     patch = respx_mock.patch(f"{API_URL}/library/103").respond(200, json=item(3, "workflow"))
     r = run("library", "edit", "3", "--stdin", "--title", "New", input="New text\n")
     assert r.exit_code == 0, r.stderr
-    assert "Updated workflow 3. The owner sees it as changed by you." in r.stdout
+    assert "Updated workflow 3." in r.stdout
     assert "sqr library diagram 3 --stdin" in r.stdout
     assert json.loads(patch.calls.last.request.content) == {
         "body_md": "New text", "base_hash": "h1h1h1h1", "title": "New",
@@ -188,3 +188,189 @@ def test_other_platforms_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
     assert activity.os_name() == "darwin"
     monkeypatch.setattr("sys.platform", "win32")
     assert activity.os_name() == "windows"
+
+
+# --- 0.3.0 #94: rules and workflows in a shared project ---
+
+OWNER_ONLY = "Only the owner changes rules in a shared project. Propose it instead."
+
+
+def test_editor_write_gets_the_propose_hint(
+    respx_mock: respx.MockRouter, run: Run, linked: Callable[[str], None]
+) -> None:
+    linked("maths")
+    respx_mock.post(f"{API_URL}/library").respond(
+        403, json={"detail": OWNER_ONLY}, headers={"X-Sqr-Code": "owner_only"}
+    )
+    r = run("library", "add", "rule", "--title", "T", "--stdin", input="x\n")
+    assert r.exit_code == 1
+    assert OWNER_ONLY in r.stderr
+    assert 'sqr propose rule "<title>" --body-file <file>' in r.stderr
+    assert "sqr propose rule-change <n>" in r.stderr
+
+
+def test_propose_rule(
+    respx_mock: respx.MockRouter, run: Run, linked: Callable[[str], None]
+) -> None:
+    linked("maths")
+    post = respx_mock.post(f"{API_URL}/projects/maths/proposals").respond(201, json={"id": 7})
+    r = run("propose", "rule", "No prod data", "--body", "Never open it.", "--why", "Safety")
+    assert r.exit_code == 0, r.stderr
+    sent = json.loads(post.calls.last.request.content)
+    assert sent["kind"] == "add_rule" and sent["why"] == "Safety"
+    assert sent["payload"] == {"title": "No prod data", "body_md": "Never open it."}
+
+
+def test_propose_rule_change(
+    respx_mock: respx.MockRouter, run: Run, tmp_path: Path, linked: Callable[[str], None]
+) -> None:
+    linked("maths")
+    respx_mock.get(f"{API_URL}/projects/maths/library").respond(
+        200, json={"rules": [item(3)], "workflow": None, "workflows": []}
+    )
+    post = respx_mock.post(f"{API_URL}/projects/maths/proposals").respond(201, json={"id": 8})
+    f = tmp_path / "r.md"
+    f.write_text("New text\n")
+    r = run("propose", "rule-change", "3", "--body-file", str(f), "--why", "Clearer")
+    assert r.exit_code == 0, r.stderr
+    sent = json.loads(post.calls.last.request.content)
+    assert sent["kind"] == "edit_library_item"
+    assert sent["payload"] == {"item_id": 103, "body_md": "New text"}
+    missing = run("propose", "rule-change", "9", "--body", "x", "--why", "y")
+    assert missing.exit_code == 1 and "No rule number 9" in missing.stderr
+
+
+def test_library_workflow_sets_my_own(
+    respx_mock: respx.MockRouter, run: Run, linked: Callable[[str], None]
+) -> None:
+    linked("maths")
+    respx_mock.get(f"{API_URL}/library").respond(200, json=[item(4, "workflow")])
+    put = respx_mock.put(f"{API_URL}/projects/maths/library/workflow").respond(200, json={})
+    r = run("library", "workflow", "4")
+    assert r.exit_code == 0, r.stderr
+    assert json.loads(put.calls.last.request.content) == {"workflow_id": 104}
+    assert run("library", "workflow", "none").exit_code == 0
+    assert json.loads(put.calls.last.request.content) == {"workflow_id": None}
+
+
+def test_viewer_workflow_is_refused_clearly(
+    respx_mock: respx.MockRouter, run: Run, linked: Callable[[str], None]
+) -> None:
+    linked("maths")
+    respx_mock.put(f"{API_URL}/projects/maths/library/workflow").respond(
+        403, json={"detail": "v"}, headers={"X-Sqr-Code": "viewer"}
+    )
+    r = run("library", "workflow", "none")
+    assert r.exit_code == 1 and "You can only view this project." in r.stderr
+
+
+def test_list_shows_workflows_by_person(
+    respx_mock: respx.MockRouter, run: Run, linked: Callable[[str], None]
+) -> None:
+    linked("maths")
+    wf = item(4, "workflow", title="Lead plus QA")
+    respx_mock.get(f"{API_URL}/projects/maths/library").respond(
+        200,
+        json={
+            "rules": [item(1)], "workflow": wf, "lines": 3, "chars": 20,
+            "workflows": [
+                {"user_id": 1, "user_name": "Tomas", "role": "owner", "mine": False,
+                 "workflow": None},
+                {"user_id": 2, "user_name": "Peter", "role": "editor", "mine": True,
+                 "workflow": wf},
+            ],
+            "can_edit_rules": False, "can_propose_rules": True, "can_set_workflow": True,
+        },
+    )  # fmt: skip
+    out = run("library", "list").stdout
+    assert "Workflows by person" in out
+    assert "Tomas (owner): none" in out and "you (editor): Lead plus QA" in out
+    assert "sqr propose rule" in out
+
+
+def _shared_lib(respx_mock: respx.MockRouter, *, can_edit: bool) -> None:
+    respx_mock.get(f"{API_URL}/projects/maths/library").respond(
+        200,
+        json={
+            "rules": [item(1, title="Never look at production data")], "workflow": None,
+            "workflows": [
+                {"user_id": 1, "user_name": "Tomas", "role": "owner", "mine": False,
+                 "workflow": None},
+            ],
+            "can_edit_rules": can_edit, "can_propose_rules": True, "can_set_workflow": True,
+        },
+    )  # fmt: skip
+
+
+def test_editor_cannot_edit_owner_rule_by_number(
+    respx_mock: respx.MockRouter, run: Run, linked: Callable[[str], None]
+) -> None:
+    linked("maths")
+    _shared_lib(respx_mock, can_edit=False)
+    own = respx_mock.get(f"{API_URL}/library").respond(200, json=[item(1, "workflow")])
+    patch = respx_mock.patch(f"{API_URL}/library/101").respond(200, json=item(1, "workflow"))
+    r = run("library", "edit", "1", "--stdin", input="x\n")
+    assert r.exit_code == 1
+    assert "only the owner changes rules" in r.stderr
+    assert "sqr propose rule-change 1" in r.stderr
+    assert not patch.called and not own.called
+    # edit-text refuses the same way
+    f = run("propose", "edit-text", "1", input="x\n")
+    assert f.exit_code == 1 and not patch.called
+    # --mine edits your own item
+    mine = run("library", "edit", "1", "--stdin", "--mine", input="x\n")
+    assert mine.exit_code == 0, mine.stderr
+    assert patch.called and "owner sees" not in mine.stdout
+
+
+def test_editor_can_edit_own_item_not_in_project_rules(
+    respx_mock: respx.MockRouter, run: Run, linked: Callable[[str], None]
+) -> None:
+    linked("maths")
+    _shared_lib(respx_mock, can_edit=False)
+    respx_mock.get(f"{API_URL}/library").respond(200, json=[item(5, "workflow")])
+    respx_mock.patch(f"{API_URL}/library/105").respond(200, json=item(5, "workflow"))
+    assert run("library", "edit", "5", "--stdin", input="x\n").exit_code == 0
+
+
+def test_owner_edits_rule_in_shared_project(
+    respx_mock: respx.MockRouter, run: Run, linked: Callable[[str], None]
+) -> None:
+    linked("maths")
+    _shared_lib(respx_mock, can_edit=True)
+    respx_mock.get(f"{API_URL}/library").respond(200, json=[item(1)])
+    respx_mock.patch(f"{API_URL}/library/101").respond(200, json=item(1))
+    assert run("library", "edit", "1", "--stdin", input="x\n").exit_code == 0
+
+
+def test_show_in_shared_project_uses_the_project_rule(
+    respx_mock: respx.MockRouter, run: Run, linked: Callable[[str], None]
+) -> None:
+    linked("maths")
+    _shared_lib(respx_mock, can_edit=False)
+    respx_mock.get(f"{API_URL}/library").respond(200, json=[item(1, "workflow", title="Mine")])
+    out = run("library", "show", "1").stdout
+    assert "Never look at production data" in out and "Mine" not in out
+    assert "Mine" in run("library", "show", "1", "--mine").stdout
+
+
+def test_list_header_names_the_owner(
+    respx_mock: respx.MockRouter, run: Run, linked: Callable[[str], None]
+) -> None:
+    linked("maths")
+    _shared_lib(respx_mock, can_edit=False)
+    assert "Rules (Tomas's library, numbers are the owner's)" in run("library", "list").stdout
+
+
+def test_propose_names_the_owner_in_a_shared_project(
+    respx_mock: respx.MockRouter, run: Run, linked: Callable[[str], None]
+) -> None:
+    linked("maths")
+    respx_mock.get(f"{API_URL}/projects/maths/members").respond(
+        200,
+        json={"my_role": "editor", "owner": {"user_id": 1, "name": "Tomas"},
+              "members": [{"user_id": 2, "name": "Peter", "role": "editor"}]},
+    )  # fmt: skip
+    respx_mock.post(f"{API_URL}/projects/maths/proposals").respond(201, json={"id": 7})
+    r = run("propose", "rule", "T", "--body", "b", "--why", "w")
+    assert "stashed for Tomas's review" in r.stdout

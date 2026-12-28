@@ -116,6 +116,12 @@ def _unreachable_hint(base_url: str) -> str:
     return "Check your internet connection, or try again in a minute. Status: https://squirlabs.com"
 
 
+PROPOSE_RULE_HINT = (
+    'Propose a new rule: sqr propose rule "<title>" --body-file <file> --why "<reason>". '
+    'Propose a change: sqr propose rule-change <n> --body-file <file> --why "<reason>".'
+)
+
+
 class Api:
     def __init__(self, base_url: str, token: str | None, as_me: bool) -> None:
         self.base_url = base_url
@@ -215,6 +221,8 @@ class Api:
                 f"Not allowed: {detail}",
                 "Propose it instead: sqr propose --help (the owner decides).",
             )
+        if code == "owner_only" and "Propose it instead" in detail:
+            fail(detail, PROPOSE_RULE_HINT)
         if code == "owner_only":
             name = self._owner_name(path)
             fail(f"Only the owner ({name}) can do this." if name else "Only the owner can do this.")

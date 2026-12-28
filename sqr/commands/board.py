@@ -15,6 +15,10 @@ def _card(task: dict[str, Any], others: set[int] | None = None) -> None:
     console.print(task["title"], markup=False, end="")
     if others is not None and task["id"] in others and task.get("responsible_name"):
         console.print(f"  ({task['responsible_name']})", style="blue", end="", markup=False)
+    waits = [d for d in task.get("waits_on") or [] if d.get("column") != "done"]
+    if waits and task["column"] != "done":
+        refs = " ".join(f"#{d['number']}" for d in waits if d.get("number") is not None)
+        console.print(f"  waits on {refs}", style="yellow", end="", markup=False)
     note = _fmt.assignee_note(task)
     if note:
         console.print(f"  {note}", style="magenta", end="")

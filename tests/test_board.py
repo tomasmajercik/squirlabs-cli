@@ -131,3 +131,24 @@ def test_board_column_order(respx_mock: respx.MockRouter, run: Run) -> None:
     )
     out = run("board", "maths").stdout
     assert "ideas, todo, decision, in_progress, issue, validation, done" in out
+
+
+def test_board_waits_on_marker_unshared(
+    respx_mock: respx.MockRouter, run: Run, linked: Callable[[str], None]
+) -> None:
+    linked("maths")
+    dep = {"task_id": 101, "number": 1, "title": "Read notes", "column": "todo"}
+    done = {"task_id": 102, "number": 2, "title": "X", "column": "done"}
+    respx_mock.get(f"{API_URL}/projects/maths/tasks").mock(
+        return_value=httpx.Response(
+            200,
+            json=[_t(1, "Read notes", "todo"), _t(3, "Proof", "todo", waits_on=[dep, done])],
+        )
+    )
+    respx_mock.get(f"{API_URL}/projects/maths/subgoals").mock(
+        return_value=httpx.Response(200, json=[])
+    )
+    r = run("board", "maths")
+    assert r.exit_code == 0, r.stderr
+    assert "#3 Proof  waits on #1" in r.stdout
+    assert "#2" not in r.stdout

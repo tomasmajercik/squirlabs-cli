@@ -9,7 +9,7 @@ import typer
 from rich.text import Text
 
 from sqr import api, checkin_view, config, numbers
-from sqr.commands import _fmt
+from sqr.commands import _collab, _fmt
 from sqr.project import InvalidLink, linked_slug, resolve_slug
 from sqr.ui import console, fail, ok
 
@@ -36,6 +36,17 @@ CONSOLE_URL_ENV = config.CONSOLE_URL_ENV
 DEFAULT_CONSOLE_URL = config.DEFAULT_CONSOLE_URL
 
 
+def _reviewer(client: api.Api, slug: str) -> str:
+    """ "the user's" or, in a shared project when you are not the owner, "<owner>'s"."""
+    try:
+        data = _collab.members(client, slug)
+        if _collab.is_shared(data) and data.get("my_role") != "owner":
+            return f"{data['owner']['name']}'s"
+    except Exception:  # best effort: the wording only
+        pass
+    return "the user's"
+
+
 def _post(
     project: str | None,
     kind: str,
@@ -52,7 +63,7 @@ def _post(
         payload = {"subgoal_id": numbers.subgoal(client, slug, sub_ref)["id"], **payload}
     body = {"kind": kind, "payload": payload, "why": why.strip(), "session_id": session}
     p = client.post(f"/projects/{slug}/proposals", body)
-    ok(f"Proposal {p['id']} stashed for the user's review.")
+    ok(f"Proposal {p['id']} stashed for {_reviewer(client, slug)} review.")
     return p
 
 
@@ -230,7 +241,74 @@ def edit_text(
     if not new.strip():
         fail("The new text is empty. Nothing saved.")
     console.print("`propose edit-text` now edits directly, like `sqr library edit`.", markup=False)
-    update_item(number, new.rstrip("\n"), title)
+    update_item(number, new.rstrip("\n"), title, project=project)
+
+
+def _rule_text(body: str | None, body_file: Path | None) -> str:
+    """The rule text from --body, --body-file or stdin (never waits on a terminal)."""
+    from sqr.clean import clean
+    from sqr.commands.library import read_text
+
+    if body is not None and body_file is not None:
+        fail("Give the text with --body or --body-file, not both.")
+    text = clean(body) if body is not None else read_text(body_file)
+    if not text.strip():
+        fail("The text is empty. Nothing proposed.")
+    return text.rstrip("\n")
+
+
+BodyOpt = Annotated[str | None, typer.Option("--body", help="The rule text.")]
+BodyFileOpt = Annotated[
+    Path | None, typer.Option("--body-file", help="Read the rule text from this file (or stdin).")
+]
+
+
+@propose_app.command("rule")
+def propose_rule(
+    title: Annotated[str, typer.Argument(help="A one-line title for the new rule.")],
+    why: WhyOpt,
+    body: BodyOpt = None,
+    body_file: BodyFileOpt = None,
+    project: ProjectOpt = None,
+    session: SessionOpt = None,
+) -> None:
+    """Propose a new rule for a shared project. The owner accepts it; then it applies to all."""
+    if not title.strip() or "\n" in title.strip():
+        fail("The title must be one line.")
+    text = _rule_text(body, body_file)
+    _post(project, "add_rule", {"title": title.strip(), "body_md": text}, why, session)
+
+
+@propose_app.command("rule-change")
+def propose_rule_change(
+    number: Annotated[
+        int, typer.Argument(metavar="N", help="Number of the rule (see `sqr library list`).")
+    ],
+    why: WhyOpt,
+    body: BodyOpt = None,
+    body_file: BodyFileOpt = None,
+    title: Annotated[str | None, typer.Option("--title", help="A new title (optional).")] = None,
+    project: ProjectOpt = None,
+    session: SessionOpt = None,
+) -> None:
+    """Propose a change to a rule that applies to the project. The owner accepts it."""
+    text = _rule_text(body, body_file)
+    slug = resolve_slug(project)
+    data = api.client().get(f"/projects/{slug}/library")
+    found = next(
+        (
+            r.get("item", r)
+            for r in data.get("rules") or []
+            if r.get("item", r).get("number") == number
+        ),
+        None,
+    )
+    if found is None:
+        fail(f"No rule number {number} applies to {slug}.", "See `sqr library list`.")
+    payload: dict[str, Any] = {"item_id": found["id"], "body_md": text}
+    if title is not None:
+        payload["title"] = title.strip()
+    _post(slug, "edit_library_item", payload, why, session)
 
 
 @review_app.callback()
