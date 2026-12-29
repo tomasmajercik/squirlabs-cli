@@ -121,7 +121,7 @@ def list_items(
         bool, typer.Option("--all", help="Everything in your library, not only this project.")
     ] = False,
 ) -> None:
-    """What applies to this project (rules, then the orchestration); --all lists the whole library."""
+    """What applies to this project (rules, then orchestration); --all lists the whole library."""
     client = api.client()
     if all_:
         items = client.get("/library")
