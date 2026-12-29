@@ -35,7 +35,7 @@ def rules(name: Annotated[str, typer.Argument(help="Name of the space.")]) -> No
     ok(f"Rules for '{space['name']}' saved.")
     console.print(
         "[dim]It applies to every project of this space. Each project's rules and "
-        "workflow are on its R&W page in the Console.[/dim]"
+        "orchestration are on its R&O page in the Console.[/dim]"
     )
 
 

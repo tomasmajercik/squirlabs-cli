@@ -79,7 +79,7 @@ def test_edit_sends_base_hash_and_title(respx_mock: respx.MockRouter, run: Run) 
     patch = respx_mock.patch(f"{API_URL}/library/103").respond(200, json=item(3, "workflow"))
     r = run("library", "edit", "3", "--stdin", "--title", "New", input="New text\n")
     assert r.exit_code == 0, r.stderr
-    assert "Updated workflow 3." in r.stdout
+    assert "Updated orchestration 3." in r.stdout
     assert "sqr library diagram 3 --stdin" in r.stdout
     assert json.loads(patch.calls.last.request.content) == {
         "body_md": "New text", "base_hash": "h1h1h1h1", "title": "New",
@@ -110,7 +110,7 @@ def test_use_rule_and_workflow(
     assert "Rule 1 now applies to maths." in r.stdout
     assert json.loads(rule.calls.last.request.content) == {"item_id": 101}
     r = run("library", "use", "2", "--all-in-space")
-    assert "Workflow 2 now applies to maths." in r.stdout
+    assert "Orchestration 2 now applies to maths." in r.stdout
     assert json.loads(wf.calls.last.request.content) == {
         "workflow_id": 102, "also_space_projects": True,
     }  # fmt: skip
@@ -283,7 +283,7 @@ def test_list_shows_workflows_by_person(
         },
     )  # fmt: skip
     out = run("library", "list").stdout
-    assert "Workflows by person" in out
+    assert "Orchestration by person" in out
     assert "Tomas (owner): none" in out and "you (editor): Lead plus QA" in out
     assert "sqr propose rule" in out
 
@@ -374,3 +374,32 @@ def test_propose_names_the_owner_in_a_shared_project(
     respx_mock.post(f"{API_URL}/projects/maths/proposals").respond(201, json={"id": 7})
     r = run("propose", "rule", "T", "--body", "b", "--why", "w")
     assert "stashed for Tomas's review" in r.stdout
+
+
+# --- 0.4.0 #83: "Agent orchestration" is the name; `workflow` stays as an alias ---
+
+
+def test_add_orchestration_sends_the_internal_kind(respx_mock: respx.MockRouter, run: Run) -> None:
+    post = respx_mock.post(f"{API_URL}/library").respond(201, json=item(6, "workflow"))
+    r = run("library", "add", "orchestration", "--title", "Flow", "--stdin", "-p", "maths",
+            input="Lead agent plus QA.\n")  # fmt: skip
+    assert r.exit_code == 0, r.stderr
+    assert "Added orchestration 6." in r.stdout and "workflow" not in r.stdout
+    assert "sqr library diagram 6 --stdin" in r.stdout
+    assert json.loads(post.calls.last.request.content)["kind"] == "workflow"
+
+
+def test_workflow_alias_still_adds_and_sets(
+    respx_mock: respx.MockRouter, run: Run, linked: Callable[[str], None]
+) -> None:
+    linked("maths")
+    post = respx_mock.post(f"{API_URL}/library").respond(201, json=item(6, "workflow"))
+    r = run("library", "add", "workflow", "--title", "Flow", "--stdin", input="Text.\n")
+    assert r.exit_code == 0, r.stderr
+    assert json.loads(post.calls.last.request.content)["kind"] == "workflow"
+    respx_mock.get(f"{API_URL}/library").respond(200, json=[item(4, "workflow")])
+    put = respx_mock.put(f"{API_URL}/projects/maths/library/workflow").respond(200, json={})
+    assert run("library", "workflow", "4").exit_code == 0
+    r = run("library", "orchestration", "4")
+    assert r.exit_code == 0 and "Orchestration 4 is now your orchestration" in r.stdout
+    assert json.loads(put.calls.last.request.content) == {"workflow_id": 104}

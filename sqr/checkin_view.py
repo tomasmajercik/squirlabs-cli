@@ -139,10 +139,10 @@ def setup_lines(p: dict[str, Any]) -> list[str]:
 
 
 def library_label(p: dict[str, Any]) -> str:
-    """`rule 3 "Be brief"` or `workflow 2 "Release"`, from ProposalOut.library_item."""
+    """`rule 3 "Be brief"` or `orchestration 2 "Release"`, from ProposalOut.library_item."""
     item = p.get("library_item") or {}
     num = item.get("number") or (p.get("payload_json") or {}).get("item_id") or "?"
-    text = f"{item.get('kind') or 'rule or workflow'} {num}"
+    text = f"{item.get('kind') or 'rule or orchestration'} {num}"
     return f'{text} "{item["title"]}"' if item.get("title") else text
 
 
@@ -161,7 +161,7 @@ def library_diff_lines(p: dict[str, Any]) -> list[str]:
     item = p.get("library_item")
     pl = p.get("payload_json") or {}
     if not item:
-        return ["(that rule or workflow no longer exists)"]
+        return ["(that rule or orchestration no longer exists)"]
     out: list[str] = []
     if pl.get("title") and pl["title"] != item.get("title"):
         out.append(f'title: "{item.get("title")}" -> "{pl["title"]}"')

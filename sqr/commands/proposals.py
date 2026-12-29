@@ -223,7 +223,9 @@ def set_deadline(
 
 @propose_app.command("edit-text")
 def edit_text(
-    number: Annotated[int, typer.Argument(metavar="N", help="Number of the rule or workflow.")],
+    number: Annotated[
+        int, typer.Argument(metavar="N", help="Number of the rule or orchestration.")
+    ],
     why: Annotated[
         str | None, typer.Option("--why", help="Ignored (kept for old prompts).")
     ] = None,
@@ -234,7 +236,7 @@ def edit_text(
     project: ProjectOpt = None,
     session: SessionOpt = None,
 ) -> None:
-    """Alias of `sqr library edit`: edits a rule or workflow directly (the text on stdin)."""
+    """Alias of `sqr library edit`: edits a rule or orchestration directly (the text on stdin)."""
     from sqr.commands.library import read_text, update_item
 
     new = read_text(file)

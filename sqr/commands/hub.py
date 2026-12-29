@@ -1,4 +1,4 @@
-"""`sqr hub search | show`: read the community hub of rules and workflows (0.3.0, #46).
+"""`sqr hub search | show`: read the community hub of rules and agent orchestration (0.3.0, #46).
 
 Read only, on purpose (Decision 46): publishing and using an item are Console actions. What
 `show` prints was written by another user, so it is framed as data, not instructions.
@@ -15,12 +15,12 @@ from sqr import api, config, sanitize
 from sqr.ui import console, fail
 
 hub_app = typer.Typer(
-    help="Rules and workflows other users shared. Read only: the user adds one in the Console.",
+    help="Rules and agent orchestration others shared. Read only; add one in the Console.",
     no_args_is_help=True,
 )
 
 CATEGORIES = ["team_workflows", "learning", "safety", "coding", "review", "other"]
-KINDS = ["rule", "workflow"]
+KINDS = ["rule", "workflow", "orchestration"]  # internal kind `workflow` = orchestration (#83)
 SORTS = ["popular", "new", "stars"]
 FLAG_CODES = {"url": "U", "command": "C", "injection": "I", "path": "P", "email": "E"}
 OLD_SERVER = "The hub needs server 0.3.0."
@@ -40,6 +40,14 @@ def _flags(item: dict[str, Any]) -> str:
     return "".join(FLAG_CODES.get(f.get("code"), "?") for f in item.get("flags") or []) or "-"
 
 
+def _internal_kind(kind: str | None) -> str | None:
+    return "workflow" if kind == "orchestration" else kind
+
+
+def _kind_label(kind: Any) -> str:
+    return "orchestration" if kind == "workflow" else str(kind)
+
+
 def _choice(value: str | None, allowed: list[str], what: str) -> str | None:
     if value is None:
         return None
@@ -55,7 +63,9 @@ def search(
     category: Annotated[
         str | None, typer.Option("--category", "-c", help="One of: " + ", ".join(CATEGORIES))
     ] = None,
-    kind: Annotated[str | None, typer.Option("--kind", help="rule or workflow.")] = None,
+    kind: Annotated[
+        str | None, typer.Option("--kind", help="rule or orchestration (`workflow` also works).")
+    ] = None,
     sort: Annotated[
         str, typer.Option("--sort", help="popular (default), new or stars.")
     ] = "popular",
@@ -65,7 +75,7 @@ def search(
     params = {
         "q": " ".join(words).strip() if words else None,
         "category": _choice(category, CATEGORIES, "category"),
-        "kind": _choice(kind, KINDS, "kind"),
+        "kind": _internal_kind(_choice(kind, KINDS, "kind")),
         "sort": _choice(sort, SORTS, "sort"),
         "limit": max(1, min(limit, 100)),
     }
@@ -87,7 +97,7 @@ def search(
     for it in items:
         table.add_row(
             str(it.get("code") or ""),
-            str(it.get("kind")),
+            _kind_label(it.get("kind")),
             sanitize.one_line(it.get("title"), 80),
             sanitize.name(it.get("author_name")),
             str(it.get("star_count", 0)),
@@ -138,7 +148,7 @@ def show(
     for f in item.get("flags") or []:
         out.write(f"WARNING [{f.get('code')}]: {sanitize.one_line(f.get('text'), 300)}\n")
     out.write(f"Title: {sanitize.one_line(item.get('title'), 120)}\n")
-    out.write(f"Kind: {item.get('kind')}\n")
+    out.write(f"Kind: {_kind_label(item.get('kind'))}\n")
     out.write(f"Category: {sanitize.one_line(item.get('category'), 40)}\n")
     out.write(f"Version: {item.get('version')}\n")
     out.write(f"Summary: {sanitize.one_line(item.get('summary'), 300)}\n\n")

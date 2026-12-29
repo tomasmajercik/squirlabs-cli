@@ -1,4 +1,5 @@
-"""`sqr library list | show | add | edit | use | diagram | history | undo`: rules and workflows."""
+"""`sqr library list | show | add | edit | use | diagram | history | undo`: rules and agent
+orchestration (internal kind `workflow`, #83)."""
 
 import sys
 from pathlib import Path
@@ -13,7 +14,7 @@ from sqr.project import InvalidLink, linked_slug, resolve_slug
 from sqr.ui import console, err_console, fail, ok
 
 library_app = typer.Typer(
-    help="Rules and workflows. Items are named by their number. Add and edit them yourself.",
+    help="Rules and agent orchestration, named by number. Add and edit them yourself.",
     no_args_is_help=True,
 )
 
@@ -70,12 +71,20 @@ def _refuse_owner_rule(number: int, slug: str | None) -> NoReturn:
     raise typer.Exit(1)
 
 
+def label(kind: str) -> str:
+    """User-facing name of an item kind: the internal kind `workflow` is "orchestration" (#83)."""
+    return "orchestration" if kind == "workflow" else kind
+
+
 def find_item(client: api.Api, number: int) -> dict[str, Any]:
     """The library item with this number, or exit with a clear message."""
     for item in client.get("/library"):
         if item.get("number") == number:
             return item
-    fail(f"No rule or workflow number {number}.", "See the numbers with `sqr library list --all`.")
+    fail(
+        f"No rule or orchestration number {number}.",
+        "See the numbers with `sqr library list --all`.",
+    )
 
 
 def _line(item: dict[str, Any], note: str = "") -> str:
@@ -85,7 +94,7 @@ def _line(item: dict[str, Any], note: str = "") -> str:
     if item.get("needs_verify"):
         notes.append("unverified")
     extra = f"  [dim]{escape(', '.join(notes))}[/dim]" if notes else ""
-    return f"  {item['kind']} {item['number']}  {escape(str(item['title']))}{extra}"
+    return f"  {label(item['kind'])} {item['number']}  {escape(str(item['title']))}{extra}"
 
 
 def read_text(file: Path | None) -> str:
@@ -112,12 +121,12 @@ def list_items(
         bool, typer.Option("--all", help="Everything in your library, not only this project.")
     ] = False,
 ) -> None:
-    """What applies to this project (rules, then the workflow); --all lists the whole library."""
+    """What applies to this project (rules, then the orchestration); --all lists the whole library."""
     client = api.client()
     if all_:
         items = client.get("/library")
         if not items:
-            console.print("The library is empty. Add rules and workflows in the Console.")
+            console.print("The library is empty. Add rules and agent orchestration in the Console.")
             return
         for item in items:
             console.print(_line(item, f"{item.get('lines', 0)} lines"))
@@ -131,7 +140,7 @@ def list_items(
         workflow = workflow["item"]
     people = data.get("workflows") or []
     if not rules and not workflow and not people:
-        console.print("No rules or workflow apply to this project.")
+        console.print("No rules or orchestration apply to this project.")
         tips.show("library_list", client=client)
         return
     if rules and people and not data.get("can_edit_rules"):
@@ -141,14 +150,14 @@ def list_items(
     for r in rules:
         console.print(_line(r.get("item", r)))
     if people:
-        console.print("  [bold]Workflows by person[/bold]")
+        console.print("  [bold]Orchestration by person[/bold]")
         for p in people:
             wf = p.get("workflow")
             name = "you" if p.get("mine") else escape(str(p.get("user_name") or "?"))
             title = escape(str(wf["title"])) if wf else "[dim]none[/dim]"
             console.print(f"    {name} ({p.get('role')}): {title}")
         if data.get("can_set_workflow"):
-            console.print("  [dim]Set yours: sqr library workflow <n>|none[/dim]")
+            console.print("  [dim]Set yours: sqr library orchestration <n>|none[/dim]")
         if data.get("can_propose_rules") and not data.get("can_edit_rules"):
             console.print('  [dim]Propose a rule: sqr propose rule "<title>" --body-file <f>[/dim]')
     elif workflow:
@@ -159,12 +168,14 @@ def list_items(
 
 @library_app.command("show")
 def show(number: NumberArg, mine: MineOpt = False) -> None:
-    """Print one rule or workflow: its text and, for a workflow, its diagram."""
+    """Print one rule or orchestration: its text and, for an orchestration, its diagram."""
     client = api.client()
     item = None if mine else _project_rule(client, number)
     if item is None:
         item = find_item(client, number)
-    console.print(f"{item['kind']} {item['number']}: {escape(str(item['title']))}", soft_wrap=True)
+    console.print(
+        f"{label(item['kind'])} {item['number']}: {escape(str(item['title']))}", soft_wrap=True
+    )
     if item.get("agent_name"):
         state = "unverified" if item.get("needs_verify") else "verified"
         console.print(f"[dim]by {escape(str(item['agent_name']))}, {state}[/dim]")
@@ -189,7 +200,7 @@ def diagram(
     ] = None,
     stdin: Annotated[bool, typer.Option("--stdin", help="Read from stdin (the default).")] = True,
 ) -> None:
-    """Save the Mermaid diagram of a workflow (read from stdin)."""
+    """Save the Mermaid diagram of an orchestration (read from stdin)."""
     del stdin
     mmd = clean(sys.stdin.read())
     if not mmd.strip():
@@ -199,12 +210,12 @@ def diagram(
         _refuse_owner_rule(number, None)
     item = find_item(client, number)
     if item["kind"] != "workflow":
-        fail(f"Rule {number} has no diagram: only workflows do.")
+        fail(f"Rule {number} has no diagram: only orchestrations do.")
     body: dict[str, Any] = {"diagram_mmd": mmd}
     if text:
         body["text_hash"] = text
     client.put(f"/library/{item['id']}/diagram", body)  # a 422 reason is passed through
-    ok(f"Diagram saved for workflow {number}.")
+    ok(f"Diagram saved for orchestration {number}.")
 
 
 TitleOpt = Annotated[str | None, typer.Option("--title", help="The title.")]
@@ -237,7 +248,7 @@ def _link_hint(number: int, kind: str) -> None:
 
 @library_app.command("add")
 def add(
-    kind: Annotated[str, typer.Argument(metavar="rule|workflow", help="What to add.")],
+    kind: Annotated[str, typer.Argument(metavar="rule|orchestration", help="What to add.")],
     title: Annotated[str, typer.Option("--title", help="The title (required).")],
     stdin: StdinOpt = False,
     file: FileOpt = None,
@@ -247,9 +258,10 @@ def add(
         bool, typer.Option("--no-project", help="Only add it to the library, apply it nowhere.")
     ] = False,
 ) -> None:
-    """Add a rule or workflow and apply it to this project (the text on stdin or in --file)."""
+    """Add a rule or orchestration (alias `workflow`) to this project (text on stdin or --file)."""
+    kind = "workflow" if kind == "orchestration" else kind  # `workflow` stays as an alias
     if kind not in ("rule", "workflow"):
-        fail(f"Unknown kind {kind!r}.", "Use `rule` or `workflow`.")
+        fail(f"Unknown kind {kind!r}.", "Use `rule` or `orchestration`.")
     if not title.strip():
         fail("The title is empty.")
     text = _body(stdin, file, required=True)
@@ -275,9 +287,9 @@ def add(
     item = api.client().post("/library", body)
     where = _where(item)
     if slug:
-        ok(f"Added {kind} {item['number']}. It applies to {where or slug}.")
+        ok(f"Added {label(kind)} {item['number']}. It applies to {where or slug}.")
     else:
-        ok(f"Added {kind} {item['number']} to the library. It applies to no project yet.")
+        ok(f"Added {label(kind)} {item['number']} to the library. It applies to no project yet.")
     _link_hint(item["number"], kind)
 
 
@@ -289,7 +301,7 @@ def edit(
     title: TitleOpt = None,
     mine: MineOpt = False,
 ) -> None:
-    """Change the text (and title) of a rule or workflow in your library."""
+    """Change the text (and title) of a rule or orchestration in your library."""
     text = _body(stdin, file, required=title is None)
     update_item(number, text, title, mine=mine)
 
@@ -316,13 +328,13 @@ def update_item(
             fail("The title is empty.")
         body["title"] = title.strip()
     client.patch(f"/library/{item['id']}", body)  # a 409 (changed meanwhile) is passed through
-    ok(f"Updated {item['kind']} {number}.")
+    ok(f"Updated {label(item['kind'])} {number}.")
     _link_hint(number, item["kind"])
 
 
 @library_app.command("use")
 def use(number: NumberArg, project: ProjectOpt = None, all_in_space: AllInSpaceOpt = False) -> None:
-    """Apply an existing rule or workflow to this project."""
+    """Apply an existing rule or orchestration to this project."""
     slug = resolve_slug(project)
     client = api.client()
     item = find_item(client, number)
@@ -331,30 +343,32 @@ def use(number: NumberArg, project: ProjectOpt = None, all_in_space: AllInSpaceO
         client.put(f"/projects/{slug}/library/workflow", {"workflow_id": item["id"], **extra})
     else:
         client.post(f"/projects/{slug}/library/rules", {"item_id": item["id"], **extra})
-    ok(f"{item['kind'].capitalize()} {number} now applies to {slug}.")
+    ok(f"{label(item['kind']).capitalize()} {number} now applies to {slug}.")
 
 
-@library_app.command("workflow")
+@library_app.command("workflow", hidden=True)  # alias of `orchestration`, kept forever
+@library_app.command("orchestration")
 def set_workflow(
     number: Annotated[
-        str, typer.Argument(metavar="N|none", help="Number of a workflow of yours, or `none`.")
+        str,
+        typer.Argument(metavar="N|none", help="Number of an orchestration of yours, or `none`."),
     ],
     project: ProjectOpt = None,
 ) -> None:
-    """Set your own workflow for this project (in a shared project everyone has their own)."""
+    """Set your own orchestration for this project (in a shared project everyone has their own)."""
     slug = resolve_slug(project)
     client = api.client()
     if number.strip().lower() == "none":
         client.put(f"/projects/{slug}/library/workflow", {"workflow_id": None})
-        ok(f"You no longer use a workflow in {slug}.")
+        ok(f"You no longer use an orchestration in {slug}.")
         return
     if not number.strip().isdigit():
-        fail(f"'{number}' is not a workflow number.", "Use a number or `none`.")
+        fail(f"'{number}' is not an orchestration number.", "Use a number or `none`.")
     item = find_item(client, int(number))
     if item["kind"] != "workflow":
-        fail(f"Number {number} is a rule, not a workflow.")
+        fail(f"Number {number} is a rule, not an orchestration.")
     client.put(f"/projects/{slug}/library/workflow", {"workflow_id": item["id"]})
-    ok(f"Workflow {number} is now your workflow in {slug}.")
+    ok(f"Orchestration {number} is now your orchestration in {slug}.")
 
 
 @library_app.command("history")
@@ -364,7 +378,7 @@ def history(
     ] = None,
     limit: Annotated[int, typer.Option("--limit", help="How many events.")] = 20,
 ) -> None:
-    """Recent changes to rules and workflows, newest first, with the id to undo one."""
+    """Recent changes to rules and orchestration, newest first, with the id to undo one."""
     client = api.client()
     params: dict[str, Any] = {"limit": limit}
     if number is not None:
@@ -390,7 +404,7 @@ def history(
 def undo(
     event_id: Annotated[int, typer.Argument(metavar="EVENT", help="Event id from `history`.")],
 ) -> None:
-    """Undo one of your own changes to a rule or workflow."""
+    """Undo one of your own changes to a rule or orchestration."""
     api.client().post(f"/library/events/{event_id}/undo")  # 403/409 reasons pass through
     ok(f"Change {event_id} undone.")
 

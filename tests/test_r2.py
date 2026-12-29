@@ -286,18 +286,18 @@ def test_library_list_shows_what_applies_here(
     assert r.exit_code == 0, r.stderr
     assert "rule 1  Item 1" in r.stdout
     assert "rule 3  Item 3  by claude-a, unverified" in r.stdout
-    assert "workflow 4  Item 4" in r.stdout and "4 lines, 40 characters" in r.stdout
+    assert "orchestration 4  Item 4" in r.stdout and "4 lines, 40 characters" in r.stdout
 
 
 def test_library_list_all_and_show(respx_mock: respx.MockRouter, run: Run) -> None:
     items = [item(1), item(2, "workflow", body_md="Do X.\n", diagram_mmd="flowchart TD\nA-->B")]
     respx_mock.get(f"{API_URL}/library").respond(200, json=items)
     r = run("library", "list", "--all")
-    assert "rule 1" in r.stdout and "workflow 2" in r.stdout
+    assert "rule 1" in r.stdout and "orchestration 2" in r.stdout
     r = run("library", "show", "2")
     assert r.exit_code == 0 and "Do X." in r.stdout and "A-->B" in r.stdout
     r = run("library", "show", "9")
-    assert r.exit_code == 1 and "No rule or workflow number 9" in r.stderr
+    assert r.exit_code == 1 and "No rule or orchestration number 9" in r.stderr
 
 
 def test_library_diagram_saves_and_confirms(respx_mock: respx.MockRouter, run: Run) -> None:
@@ -305,7 +305,7 @@ def test_library_diagram_saves_and_confirms(respx_mock: respx.MockRouter, run: R
     put = respx_mock.put(f"{API_URL}/library/102/diagram").respond(200, json=item(2, "workflow"))
     r = run("library", "diagram", "2", "--text", "abcd1234", input="flowchart TD\nA-->B\n")
     assert r.exit_code == 0, r.stderr
-    assert r.stdout.strip() == "✓ Diagram saved for workflow 2."
+    assert r.stdout.strip() == "✓ Diagram saved for orchestration 2."
     assert json.loads(put.calls.last.request.content) == {
         "diagram_mmd": "flowchart TD\nA-->B\n",
         "text_hash": "abcd1234",
@@ -328,7 +328,7 @@ def test_library_diagram_refuses_rules_and_empty_input(
     respx_mock: respx.MockRouter, run: Run
 ) -> None:
     respx_mock.get(f"{API_URL}/library").respond(200, json=[item(1)])
-    assert "only workflows" in run("library", "diagram", "1", input="flowchart TD\n").stderr
+    assert "only orchestrations" in run("library", "diagram", "1", input="flowchart TD\n").stderr
     assert "empty" in run("library", "diagram", "1", input="  \n").stderr
 
 
@@ -364,7 +364,7 @@ def test_propose_edit_text_needs_text_and_a_real_number(
     respx_mock.get(f"{API_URL}/library").respond(200, json=[item(1)])
     assert "empty" in run("propose", "edit-text", "1", input="\n").stderr
     r = run("propose", "edit-text", "9", input="x")
-    assert r.exit_code == 1 and "No rule or workflow number 9" in r.stderr
+    assert r.exit_code == 1 and "No rule or orchestration number 9" in r.stderr
     (home / "t.md").write_text("From file\n")
     patch = respx_mock.patch(f"{API_URL}/library/101").respond(200, json=item(1))
     assert run("propose", "edit-text", "1", "--file", "t.md").exit_code == 0

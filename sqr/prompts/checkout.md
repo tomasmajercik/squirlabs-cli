@@ -13,7 +13,7 @@ Keep the board live: the user watches it while you work.
 - Tasks only the user can do are never started by you: create them with `--for human`.
 - `--goal <number or title>` puts a task under another goal.
 - Goal or goal changes: `sqr propose ...` with a reason. Never edit them otherwise.
-- When I ask for a rule or workflow, add it yourself: `sqr library add rule --title "..." --stdin` (or `workflow`; it applies to this project). Change one with `sqr library edit <n> --stdin`. For a workflow also draw its diagram at once, without asking: `sqr library diagram <n> --stdin`.
+- When I ask for a rule or agent orchestration, add it yourself: `sqr library add rule --title "..." --stdin` (or `orchestration`; it applies to this project). Change one with `sqr library edit <n> --stdin`. For an orchestration also draw its diagram at once, without asking: `sqr library diagram <n> --stdin`.
 - Every task you add must serve the active goal, or say why not in its notes.
 
 ## The user's note
