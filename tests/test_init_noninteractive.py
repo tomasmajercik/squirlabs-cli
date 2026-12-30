@@ -34,7 +34,7 @@ def test_all_flags_no_prompt(run: Run, respx_mock: respx.MockRouter, home: Path)
     r = run("init", "--space", "School", "--project", "maths", "--name", "Maths Class", "-y")
     assert r.exit_code == 0, r.stderr
     assert json.loads(route.calls.last.request.content)["name"] == "Maths Class"
-    assert tomllib.loads((home / ".sqr").read_text()) == {"project": "x"}
+    assert tomllib.loads((home / ".sqr").read_text(encoding="utf-8")) == {"project": "x"}
     assert "default" not in r.stdout
 
 
@@ -78,7 +78,7 @@ def test_existing_link_left_alone(
     r = run("init", "--space", "School", "--project", "maths")
     assert r.exit_code == 0
     assert "sqr init --force" in r.stdout
-    assert (home / ".sqr").read_text() == 'project = "old"\n'
+    assert (home / ".sqr").read_text(encoding="utf-8") == 'project = "old"\n'
     assert not respx_mock.calls
 
 

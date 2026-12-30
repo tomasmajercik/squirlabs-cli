@@ -83,7 +83,7 @@ def test_login_kind_is_unknown_for_a_plain_terminal(monkeypatch: pytest.MonkeyPa
 
 def test_detect_never_raises_on_a_broken_state_file(home: Path) -> None:
     paths.state_path().parent.mkdir(parents=True, exist_ok=True)
-    paths.state_path().write_text("{not json")
+    paths.state_path().write_text("{not json", encoding="utf-8")
     assert agent_id.detect() == "unknown"
 
 

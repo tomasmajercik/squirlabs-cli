@@ -131,11 +131,11 @@ def test_copilot_home_gets_its_own_skills(run: Run, home: Path) -> None:
     own = paths.copilot_home() / "skills"
     assert run("install", "--agent", "copilot").exit_code == 0
     for name in texts.COMMAND_NAMES:
-        assert skills.skill_file(name, own).read_text() == texts.skill_text(name)
+        assert skills.skill_file(name, own).read_text(encoding="utf-8") == texts.skill_text(name)
         assert skills.yaml_file(name, own).exists()
         assert skills.skill_file(name).exists()  # the shared ones too
     assert not copilot.ADAPTER.is_outdated()
-    skills.skill_file("checkin", own).write_text("<!-- sqr:managed -->\nold\n")
+    skills.skill_file("checkin", own).write_text("<!-- sqr:managed -->\nold\n", encoding="utf-8")
     assert copilot.ADAPTER.is_outdated()
     assert run("install", "--agent", "copilot").exit_code == 0
     assert not copilot.ADAPTER.is_outdated()
@@ -157,25 +157,29 @@ def test_copilot_default_home_uses_only_the_shared_skills(
 def test_skills_are_never_started_by_the_model(run: Run) -> None:
     assert run("install", "--agent", "codex").exit_code == 0
     for name in texts.COMMAND_NAMES:
-        text = skills.skill_file(name).read_text()
+        text = skills.skill_file(name).read_text(encoding="utf-8")
         front = dict(ln.split(": ", 1) for ln in text.split("---\n")[1].splitlines())
         assert front["disable-model-invocation"] == "true"
         assert set(front) == {"name", "description", "disable-model-invocation"}
         assert "only when the user types the command" in front["description"]
-        policy = skills.yaml_file(name).read_text().splitlines()
+        policy = skills.yaml_file(name).read_text(encoding="utf-8").splitlines()
         assert policy[-2:] == ["policy:", "  allow_implicit_invocation: false"][-2:] or (
             policy[1:] == ["policy:", "  allow_implicit_invocation: false"]
         )
-        assert skills.yaml_file(name).read_text() == skills.OPENAI_YAML
-    assert "sqr checkin --md" in skills.skill_file("checkin").read_text()  # works in Gemini too
+        assert skills.yaml_file(name).read_text(encoding="utf-8") == skills.OPENAI_YAML
+    assert "sqr checkin --md" in skills.skill_file("checkin").read_text(
+        encoding="utf-8"
+    )  # works in Gemini too
 
 
 def test_skills_policy_file_is_removed_and_foreign_one_kept(run: Run) -> None:
     assert run("install", "--agent", "codex").exit_code == 0
     policy = skills.yaml_file("checkout")
-    policy.write_text("policy:\n  allow_implicit_invocation: true\n")  # not ours any more
+    policy.write_text(
+        "policy:\n  allow_implicit_invocation: true\n", encoding="utf-8"
+    )  # not ours any more
     assert run("install", "--agent", "codex").exit_code == 0
-    assert "true" in policy.read_text()  # left alone
+    assert "true" in policy.read_text(encoding="utf-8")  # left alone
     policy.unlink()
     assert run("uninstall", "--agent", "codex").exit_code == 0
     assert not skills.skill_file("checkin").parent.exists()
@@ -239,9 +243,9 @@ def test_codex_command_windows_is_stable_and_current(
 ) -> None:
     windows("C:\\Program Files\\sqr\\sqr.exe")
     assert run("install", "--agent", "codex").exit_code == 0
-    entry = json.loads((paths.codex_home() / "hooks.json").read_text())["hooks"]["SessionEnd"][0][
-        "hooks"
-    ][0]
+    entry = json.loads((paths.codex_home() / "hooks.json").read_text(encoding="utf-8"))["hooks"][
+        "SessionEnd"
+    ][0]["hooks"][0]
     assert entry["command"] == '"C:/Program Files/sqr/sqr.exe" hook session-end --agent codex'
     assert entry["commandWindows"] == (
         "powershell -NoProfile -Command "
@@ -346,6 +350,6 @@ def test_uninstall_restores_a_rules_file_exactly(run: Run, home: Path, has_newli
 def test_uninstall_keeps_commands_folder_with_user_files(run: Run) -> None:
     assert run("install", "--agent", "gemini").exit_code == 0
     mine = paths.gemini_dir() / "commands" / "mine.toml"
-    mine.write_text('prompt = "x"\n')
+    mine.write_text('prompt = "x"\n', encoding="utf-8")
     assert run("uninstall", "--agent", "gemini").exit_code == 0
     assert mine.exists()

@@ -34,13 +34,13 @@ def settings_file() -> Path:
 
 
 def load() -> dict:
-    return json.loads(settings_file().read_text())
+    return json.loads(settings_file().read_text(encoding="utf-8"))
 
 
 def seed(data: dict | None = None) -> dict:
     data = copy.deepcopy(ORIGINAL if data is None else data)
     settings_file().parent.mkdir(parents=True)
-    settings_file().write_text(json.dumps(data, indent=2))
+    settings_file().write_text(json.dumps(data, indent=2), encoding="utf-8")
     return data
 
 
@@ -61,7 +61,7 @@ def test_round_trip(run: Run, fake_sqr: Path) -> None:
     seed()
     user_cmd = paths.claude_dir() / "commands" / "checkin.md"
     user_cmd.parent.mkdir()
-    user_cmd.write_text("my own checkin\n")
+    user_cmd.write_text("my own checkin\n", encoding="utf-8")
 
     r = run("install")
     assert r.exit_code == 0, r.stderr
@@ -85,16 +85,16 @@ def test_round_trip(run: Run, fake_sqr: Path) -> None:
         f"{fake_sqr} hook pre-compact --agent claude"
     )
     assert data["hooks"]["SessionEnd"][0]["matcher"] == "*"
-    assert len(backups()) == 1 and json.loads(backups()[0].read_text()) == ORIGINAL
+    assert len(backups()) == 1 and json.loads(backups()[0].read_text(encoding="utf-8")) == ORIGINAL
     assert (paths.claude_dir() / "commands" / "checkout.md").exists()
     assert not (paths.claude_dir() / "commands" / "handoff.md").exists()
-    assert user_cmd.read_text() == "my own checkin\n"  # not ours: left alone
+    assert user_cmd.read_text(encoding="utf-8") == "my own checkin\n"  # not ours: left alone
     assert "not managed" in r.stdout
 
     # Idempotent.
-    before = settings_file().read_text()
+    before = settings_file().read_text(encoding="utf-8")
     assert run("install").exit_code == 0
-    assert settings_file().read_text() == before
+    assert settings_file().read_text(encoding="utf-8") == before
     assert len(backups()) == 1
 
     r = run("uninstall")
@@ -102,7 +102,7 @@ def test_round_trip(run: Run, fake_sqr: Path) -> None:
     assert load() == ORIGINAL
     assert not (paths.claude_dir() / "commands" / "checkout.md").exists()
     assert not (paths.claude_dir() / "commands" / "handoff.md").exists()
-    assert user_cmd.read_text() == "my own checkin\n"
+    assert user_cmd.read_text(encoding="utf-8") == "my own checkin\n"
 
     assert run("uninstall").exit_code == 0
     assert load() == ORIGINAL
@@ -118,17 +118,19 @@ def test_install_creates_missing_settings_and_uninstall_cleans_up(run: Run) -> N
         "UserPromptSubmit",
     }
     for name in install.COMMAND_NAMES:
-        assert install.MARKER in (paths.claude_dir() / "commands" / f"{name}.md").read_text()
+        assert install.MARKER in (paths.claude_dir() / "commands" / f"{name}.md").read_text(
+            encoding="utf-8"
+        )
     assert run("uninstall").exit_code == 0
     assert load() == {}
 
 
 def test_invalid_json_aborts(run: Run) -> None:
     settings_file().parent.mkdir(parents=True)
-    settings_file().write_text("{ nope")
+    settings_file().write_text("{ nope", encoding="utf-8")
     r = run("install")
     assert r.exit_code == 1 and "not valid JSON" in " ".join(r.stderr.split())
-    assert settings_file().read_text() == "{ nope"
+    assert settings_file().read_text(encoding="utf-8") == "{ nope"
     assert not backups()
     assert not (paths.claude_dir() / "commands").exists()
 
@@ -164,10 +166,10 @@ def test_uninstall_keeps_user_hook_sharing_our_group(run: Run) -> None:
 def test_uninstall_keeps_edited_managed_command(run: Run) -> None:
     assert run("install").exit_code == 0
     edited = paths.claude_dir() / "commands" / "checkin.md"
-    edited.write_text(edited.read_text() + "\nmy extra line\n")
+    edited.write_text(edited.read_text() + "\nmy extra line\n", encoding="utf-8")
     r = run("uninstall")
     assert r.exit_code == 0, r.stderr
-    assert edited.exists() and "my extra line" in edited.read_text()
+    assert edited.exists() and "my extra line" in edited.read_text(encoding="utf-8")
     assert "Kept" in r.stdout and "edited" in r.stdout
     assert not (paths.claude_dir() / "commands" / "checkout.md").exists()
 
@@ -175,22 +177,24 @@ def test_uninstall_keeps_edited_managed_command(run: Run) -> None:
 def test_uninstall_keeps_user_formatting(run: Run) -> None:
     text = '{\n    "zeta": 1,\n    "alpha": {"b": 2},\n    "hooks": {}\n}\n'
     settings_file().parent.mkdir(parents=True)
-    settings_file().write_text(text)
+    settings_file().write_text(text, encoding="utf-8")
     assert run("install").exit_code == 0
     data = load()
     assert list(data) == ["zeta", "alpha", "hooks"]
-    assert settings_file().read_text().startswith('{\n    "zeta": 1,\n    "alpha": {')
+    assert (
+        settings_file().read_text(encoding="utf-8").startswith('{\n    "zeta": 1,\n    "alpha": {')
+    )
     assert run("uninstall").exit_code == 0
     assert list(load()) == ["zeta", "alpha"]
-    assert settings_file().read_text().startswith('{\n    "zeta": 1,\n')
+    assert settings_file().read_text(encoding="utf-8").startswith('{\n    "zeta": 1,\n')
 
 
 def test_uninstall_without_changes_does_not_rewrite(run: Run) -> None:
     text = '{"b":1,   "a":2}'
     settings_file().parent.mkdir(parents=True)
-    settings_file().write_text(text)
+    settings_file().write_text(text, encoding="utf-8")
     assert run("uninstall").exit_code == 0
-    assert settings_file().read_text() == text
+    assert settings_file().read_text(encoding="utf-8") == text
     assert not backups()
 
 
@@ -212,9 +216,9 @@ def test_user_prompt_submit_hook_installed_without_matcher_and_removed(
 def test_install_updates_outdated_managed_command(run: Run) -> None:
     target = paths.claude_dir() / "commands" / "checkin.md"
     target.parent.mkdir(parents=True)
-    target.write_text("<!-- sqr:managed -->\nold version\n")
+    target.write_text("<!-- sqr:managed -->\nold version\n", encoding="utf-8")
     assert run("install").exit_code == 0
-    assert target.read_text() == install._template("checkin")
+    assert target.read_text(encoding="utf-8") == install._template("checkin")
 
 
 # --- refresh / is_outdated -------------------------------------------------------------
@@ -231,8 +235,8 @@ def old_install() -> Path:
     seed(data)
     cmds = paths.claude_dir() / "commands"
     cmds.mkdir()
-    (cmds / "checkin.md").write_text(f"{install.MARKER}\nold checkin\n")
-    (cmds / "mine.md").write_text("my own command\n")
+    (cmds / "checkin.md").write_text(f"{install.MARKER}\nold checkin\n", encoding="utf-8")
+    (cmds / "mine.md").write_text("my own command\n", encoding="utf-8")
     return cmds
 
 
@@ -248,11 +252,11 @@ def test_refresh_ignores_user_only_files(run: Run) -> None:
     seed()
     cmds = paths.claude_dir() / "commands"
     cmds.mkdir()
-    (cmds / "checkin.md").write_text("my own\n")
+    (cmds / "checkin.md").write_text("my own\n", encoding="utf-8")
     r = run("install", "--refresh")
     assert r.exit_code == 0
     assert load() == ORIGINAL
-    assert (cmds / "checkin.md").read_text() == "my own\n"
+    assert (cmds / "checkin.md").read_text(encoding="utf-8") == "my own\n"
     assert not backups()
 
 
@@ -268,9 +272,9 @@ def test_refresh_updates_old_install_then_is_idempotent(run: Run) -> None:
     )
     assert data["hooks"]["SessionStart"][0] == USER_HOOK
     assert data["hooks"]["Stop"] == ORIGINAL["hooks"]["Stop"]
-    assert (cmds / "checkin.md").read_text() == install._template("checkin")
+    assert (cmds / "checkin.md").read_text(encoding="utf-8") == install._template("checkin")
     assert (cmds / "checkout.md").exists()
-    assert (cmds / "mine.md").read_text() == "my own command\n"
+    assert (cmds / "mine.md").read_text(encoding="utf-8") == "my own command\n"
     assert len(backups()) == 1
     assert not install.is_outdated()
 
@@ -302,12 +306,12 @@ def test_sqr_command_forms(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
     monkeypatch.setattr(install, "sqr_path", REAL_SQR_PATH)
     exe = tmp_path / "a b" / SQR_EXE
     exe.parent.mkdir()
-    exe.write_text("")
+    exe.write_text("", encoding="utf-8")
     monkeypatch.setattr("sys.argv", [str(exe), "install"])
     assert install.sqr_command() == f'"{exe.as_posix()}"'  # quoted: has a space
     plain = tmp_path / "plainbin" / SQR_EXE
     plain.parent.mkdir()
-    plain.write_text("")
+    plain.write_text("", encoding="utf-8")
     plain.chmod(0o755)
     monkeypatch.setattr("sys.argv", [str(plain)])
     assert install.sqr_command() == plain.as_posix()
@@ -324,7 +328,7 @@ def test_symlink_is_not_resolved(monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     monkeypatch.setattr(install, "sqr_path", REAL_SQR_PATH)
     real = tmp_path / "tools" / "sqr"
     real.parent.mkdir()
-    real.write_text("")
+    real.write_text("", encoding="utf-8")
     link = tmp_path / "linkbin" / "sqr"
     link.parent.mkdir()
     link.symlink_to(real)
@@ -401,9 +405,9 @@ def test_refresh_rewrites_every_old_form_in_place(run: Run, fake_sqr: Path) -> N
     assert len(groups) == 5  # the duplicate group is gone
     assert len(data["hooks"]["PreCompact"]) == 1
     assert not install.is_outdated()
-    before = settings_file().read_text()
+    before = settings_file().read_text(encoding="utf-8")
     assert run("install", "--refresh").exit_code == 0
-    assert settings_file().read_text() == before
+    assert settings_file().read_text(encoding="utf-8") == before
 
 
 def test_uninstall_removes_every_form(run: Run) -> None:
@@ -417,10 +421,10 @@ def test_is_outdated_for_bare_and_missing_file(run: Run, fake_sqr: Path) -> None
     assert not install.is_outdated()
     fake_sqr.unlink()  # sqr was moved or removed
     assert install.is_outdated()
-    fake_sqr.write_text("")
+    fake_sqr.write_text("", encoding="utf-8")
     data = load()
     data["hooks"]["SessionEnd"][0]["hooks"][0]["command"] = "sqr hook session-end"
-    settings_file().write_text(json.dumps(data))
+    settings_file().write_text(json.dumps(data), encoding="utf-8")
     assert install.is_outdated()  # bare form
 
 
@@ -430,7 +434,7 @@ def test_install_after_move_points_at_new_path(
     assert run("install").exit_code == 0
     new = tmp_path / "new" / "sqr"
     new.parent.mkdir()
-    new.write_text("")
+    new.write_text("", encoding="utf-8")
     fake_sqr.unlink()
     monkeypatch.setattr(install, "sqr_path", lambda: str(new))
     assert run("install", "--refresh").exit_code == 0
@@ -482,17 +486,17 @@ def test_second_shipped_version_is_deleted_too(run: Run) -> None:
 def test_edited_old_handoff_is_renamed_and_reported(run: Run) -> None:
     run("install")
     a = put_old("handoff", "v2")
-    a.write_text(a.read_text() + "\nmy own rule\n")
+    a.write_text(a.read_text() + "\nmy own rule\n", encoding="utf-8")
     r = run("install", "--refresh")
     assert r.exit_code == 0, r.stderr
     assert not a.exists()
     kept = a.with_name("handoff.md.sqr-old")
-    assert "my own rule" in kept.read_text()
+    assert "my own rule" in kept.read_text(encoding="utf-8")
     assert "handoff.md.sqr-old" in r.stdout and "edited" in r.stdout
     assert not install.is_outdated()
     # a second one does not overwrite the first copy
     b = put_old("handoff", "v2")
-    b.write_text(b.read_text() + "\nanother edit\n")
+    b.write_text(b.read_text() + "\nanother edit\n", encoding="utf-8")
     assert run("install").exit_code == 0
     assert a.with_name("handoff.md.sqr-old-2").exists() and kept.exists()
 
@@ -500,10 +504,10 @@ def test_edited_old_handoff_is_renamed_and_reported(run: Run) -> None:
 def test_old_handoff_without_marker_is_left_alone(run: Run) -> None:
     run("install")
     cmds = paths.claude_dir() / "commands"
-    (cmds / "handoff.md").write_text("my own handoff command\n")
+    (cmds / "handoff.md").write_text("my own handoff command\n", encoding="utf-8")
     for args in (["install"], ["install", "--refresh"], ["uninstall"]):
         assert run(*args).exit_code == 0
-        assert (cmds / "handoff.md").read_text() == "my own handoff command\n"
+        assert (cmds / "handoff.md").read_text(encoding="utf-8") == "my own handoff command\n"
         run("install")
     assert not list(cmds.glob("*.sqr-old*"))
 
@@ -514,11 +518,11 @@ def test_old_update_refresh_does_everything(run: Run) -> None:
     put_old("handoff", "v2")
     put_old("handoff-pull", "v1")
     cmds = paths.claude_dir() / "commands"
-    (cmds / "checkin.md").write_text(f"{install.MARKER}\nold\n")
+    (cmds / "checkin.md").write_text(f"{install.MARKER}\nold\n", encoding="utf-8")
     r = run("install", "--refresh")
     assert r.exit_code == 0, r.stderr
     assert not (cmds / "handoff.md").exists() and not (cmds / "handoff-pull.md").exists()
-    assert (cmds / "checkin.md").read_text() == install._template("checkin")
+    assert (cmds / "checkin.md").read_text(encoding="utf-8") == install._template("checkin")
     assert (cmds / "checkout.md").exists()
     assert not install.is_outdated()
 
@@ -582,7 +586,9 @@ def test_refresh_replaces_an_unmodified_023_checkout(run: Run) -> None:
 
     assert run("install").exit_code == 0
     out = paths.claude_dir() / "commands" / "checkout.md"
-    old = (Path(__file__).parent / "old_commands" / "checkout.v0.2.3.md").read_text()
+    old = (Path(__file__).parent / "old_commands" / "checkout.v0.2.3.md").read_text(
+        encoding="utf-8"
+    )
     assert "## For the team" not in old
     out.write_text(old, encoding="utf-8")
     assert install.is_outdated()

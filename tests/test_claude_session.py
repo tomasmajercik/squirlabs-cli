@@ -88,7 +88,7 @@ def test_locate_session_without_record(home: Path) -> None:
     sub.mkdir(parents=True)
     t = paths.claude_dir() / "projects" / paths.encode_cwd(root) / f"{SID}.jsonl"
     t.parent.mkdir(parents=True)
-    t.write_text("{}\n")
+    t.write_text("{}\n", encoding="utf-8")
     assert cs.locate(SID, sub) == (str(root), str(t))
     assert cs.locate(SID, home / "elsewhere") == (None, None)  # no folder matches: unknown
     assert cs.locate("ffffffff-no-such-session", sub) == (None, None)
@@ -105,17 +105,17 @@ def test_ensure_without_a_transcript_stores_nothing(home: Path) -> None:
 def test_never_raises_on_broken_files(home: Path) -> None:
     folder = paths.claude_sessions_dir()
     folder.mkdir(parents=True)
-    (folder / f"{SID}.json").write_text("{ not json")
+    (folder / f"{SID}.json").write_text("{ not json", encoding="utf-8")
     assert cs.read(SID) == {} and cs.have(SID) == []
     cs.add_have(SID, ["a1b2c3d"])  # overwrites the broken file
     assert cs.have(SID) == ["a1b2c3d"]
-    (folder / f"{SID}.json").write_text('{"have": "oops"}')
+    (folder / f"{SID}.json").write_text('{"have": "oops"}', encoding="utf-8")
     assert cs.have(SID) == []
     # a file where the folder should be
     for f in folder.iterdir():
         f.unlink()
     folder.rmdir()
-    folder.write_text("file")
+    folder.write_text("file", encoding="utf-8")
     cs.add_have(SID, ["a1b2c3d"])
     cs.prune()
     assert cs.read(SID) == {}
@@ -125,8 +125,8 @@ def test_prune_removes_only_old_files() -> None:
     folder = paths.claude_sessions_dir()
     folder.mkdir(parents=True)
     old, fresh = folder / "old.json", folder / "fresh.json"
-    old.write_text("{}")
-    fresh.write_text("{}")
+    old.write_text("{}", encoding="utf-8")
+    fresh.write_text("{}", encoding="utf-8")
     t = time.time() - 61 * 86400
     os.utime(old, (t, t))
     cs.prune()

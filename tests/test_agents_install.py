@@ -60,38 +60,40 @@ def copilot_file() -> Path:
 
 def test_golden_codex(run: Run, fake_sqr: Path) -> None:
     assert run("install", "--agent", "codex").exit_code == 0
-    golden("codex-hooks.json", (codex_dir() / "hooks.json").read_text(), fake_sqr)
-    golden("codex-AGENTS.md", (codex_dir() / "AGENTS.md").read_text(), fake_sqr)
-    golden("skill-checkin.md", skills.skill_file("checkin").read_text(), fake_sqr)
-    golden("skill-checkout.md", skills.skill_file("checkout").read_text(), fake_sqr)
-    golden("skill-openai.yaml", skills.yaml_file("checkin").read_text(), fake_sqr)
+    golden("codex-hooks.json", (codex_dir() / "hooks.json").read_text(encoding="utf-8"), fake_sqr)
+    golden("codex-AGENTS.md", (codex_dir() / "AGENTS.md").read_text(encoding="utf-8"), fake_sqr)
+    golden("skill-checkin.md", skills.skill_file("checkin").read_text(encoding="utf-8"), fake_sqr)
+    golden("skill-checkout.md", skills.skill_file("checkout").read_text(encoding="utf-8"), fake_sqr)
+    golden("skill-openai.yaml", skills.yaml_file("checkin").read_text(encoding="utf-8"), fake_sqr)
 
 
 def test_golden_gemini(run: Run, fake_sqr: Path) -> None:
     assert run("install", "--agent", "gemini").exit_code == 0
-    golden("gemini-settings.json", gemini_settings().read_text(), fake_sqr)
-    golden("gemini-GEMINI.md", (paths.gemini_dir() / "GEMINI.md").read_text(), fake_sqr)
+    golden("gemini-settings.json", gemini_settings().read_text(encoding="utf-8"), fake_sqr)
+    golden(
+        "gemini-GEMINI.md", (paths.gemini_dir() / "GEMINI.md").read_text(encoding="utf-8"), fake_sqr
+    )
     for name in ("checkin", "checkout"):
         golden(
             f"gemini-{name}.toml",
-            (paths.gemini_dir() / "commands" / f"{name}.toml").read_text(),
+            (paths.gemini_dir() / "commands" / f"{name}.toml").read_text(encoding="utf-8"),
             fake_sqr,
         )
 
 
 def test_golden_copilot(run: Run, fake_sqr: Path) -> None:
     assert run("install", "--agent", "copilot").exit_code == 0
-    golden("copilot-sqr.json", copilot_file().read_text(), fake_sqr)
+    golden("copilot-sqr.json", copilot_file().read_text(encoding="utf-8"), fake_sqr)
     golden(
         "copilot-instructions.md",
-        (paths.copilot_home() / "copilot-instructions.md").read_text(),
+        (paths.copilot_home() / "copilot-instructions.md").read_text(encoding="utf-8"),
         fake_sqr,
     )
 
 
 def test_golden_project_block(tmp_path: Path, fake_sqr: Path) -> None:
     projectmd.add(tmp_path)
-    golden("project-AGENTS.md", (tmp_path / "AGENTS.md").read_text(), fake_sqr)
+    golden("project-AGENTS.md", (tmp_path / "AGENTS.md").read_text(encoding="utf-8"), fake_sqr)
 
 
 def test_claude_commands_are_unchanged() -> None:
@@ -177,37 +179,37 @@ def test_codex_keeps_user_hooks_and_rules(run: Run, home: Path) -> None:
     f = codex_dir() / "hooks.json"
     f.parent.mkdir(parents=True)
     original = user_hooks_file()
-    f.write_text(json.dumps(original, indent=4))
+    f.write_text(json.dumps(original, indent=4), encoding="utf-8")
     rules = codex_dir() / "AGENTS.md"
-    rules.write_text("# My rules\n\nBe kind.\n")
+    rules.write_text("# My rules\n\nBe kind.\n", encoding="utf-8")
     assert run("install", "--agent", "codex").exit_code == 0
-    data = json.loads(f.read_text())
+    data = json.loads(f.read_text(encoding="utf-8"))
     assert data["other"] == {"keep": True}
     assert data["hooks"]["Stop"] == original["hooks"]["Stop"]
     assert data["hooks"]["SessionStart"][0] == original["hooks"]["SessionStart"][0]
     assert len(data["hooks"]["SessionStart"]) == 2
-    assert f.read_text().startswith('{\n    "hooks"')  # the user's indent
+    assert f.read_text(encoding="utf-8").startswith('{\n    "hooks"')  # the user's indent
     assert len(backups(home)) == 1
-    text = rules.read_text()
+    text = rules.read_text(encoding="utf-8")
     assert text.startswith("# My rules\n\nBe kind.\n\n" + files.BLOCK_BEGIN)
     assert run("uninstall", "--agent", "codex").exit_code == 0
-    assert json.loads(f.read_text()) == original
-    assert rules.read_text() == "# My rules\n\nBe kind.\n"
+    assert json.loads(f.read_text(encoding="utf-8")) == original
+    assert rules.read_text(encoding="utf-8") == "# My rules\n\nBe kind.\n"
 
 
 def test_codex_override_file_wins(run: Run) -> None:
     override = codex_dir() / "AGENTS.override.md"
     override.parent.mkdir(parents=True)
-    override.write_text("mine\n")
+    override.write_text("mine\n", encoding="utf-8")
     assert run("install", "--agent", "codex").exit_code == 0
     assert files.has_block(override) and not (codex_dir() / "AGENTS.md").exists()
     assert run("uninstall", "--agent", "codex").exit_code == 0
-    assert override.read_text() == "mine\n"
+    assert override.read_text(encoding="utf-8") == "mine\n"
 
 
 def test_codex_hook_entry_fields(run: Run, fake_sqr: Path) -> None:
     assert run("install", "--agent", "codex").exit_code == 0
-    data = json.loads((codex_dir() / "hooks.json").read_text())["hooks"]
+    data = json.loads((codex_dir() / "hooks.json").read_text(encoding="utf-8"))["hooks"]
     start = data["SessionStart"][0]
     assert start["matcher"] == "startup|resume|clear|compact"
     assert start["hooks"][0] == {
@@ -228,7 +230,7 @@ def test_codex_trust_notes_and_features_off(run: Run) -> None:
     assert "[permissions.sqr.network]" in out and "approve each sqr command" in out
     assert not (codex_dir() / "config.toml").exists()  # non-interactive: nothing written
     assert "Restart Codex" in out and "switched off" not in out
-    (codex_dir() / "config.toml").write_text("[features]\nhooks = false\n")
+    (codex_dir() / "config.toml").write_text("[features]\nhooks = false\n", encoding="utf-8")
     out2 = " ".join(run("install", "--agent", "codex").stdout.split())
     assert "switched off" in out2 and "[features] hooks = false" in out2
 
@@ -237,18 +239,18 @@ def test_gemini_settings_and_context_filename(run: Run, home: Path) -> None:
     settings = gemini_settings()
     settings.parent.mkdir(parents=True)
     original = {"theme": "dark", "context": {"fileName": "CONTEXT.md", "x": 1}, "hooks": {}}
-    settings.write_text(json.dumps(original, indent=2))
+    settings.write_text(json.dumps(original, indent=2), encoding="utf-8")
     assert run("install", "--agent", "gemini").exit_code == 0
-    data = json.loads(settings.read_text())
+    data = json.loads(settings.read_text(encoding="utf-8"))
     assert data["context"] == {"fileName": ["CONTEXT.md", "AGENTS.md"], "x": 1}
     assert data["theme"] == "dark"
     assert data["hooks"]["SessionStart"][0]["hooks"][0]["timeout"] == 10000
     assert data["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"] == 1000
     assert data["hooks"]["SessionStart"][0]["hooks"][0]["name"] == "sqr-session-start"
     assert run("install", "--agent", "gemini").exit_code == 0  # nothing added twice
-    assert json.loads(settings.read_text()) == data
+    assert json.loads(settings.read_text(encoding="utf-8")) == data
     assert run("uninstall", "--agent", "gemini").exit_code == 0
-    assert json.loads(settings.read_text()) == {
+    assert json.loads(settings.read_text(encoding="utf-8")) == {
         "theme": "dark",
         "context": {"fileName": "CONTEXT.md", "x": 1},
     }
@@ -256,7 +258,7 @@ def test_gemini_settings_and_context_filename(run: Run, home: Path) -> None:
 
 def test_gemini_context_filename_absent_and_listed(run: Run) -> None:
     assert run("install", "--agent", "gemini").exit_code == 0
-    assert json.loads(gemini_settings().read_text())["context"]["fileName"] == [
+    assert json.loads(gemini_settings().read_text(encoding="utf-8"))["context"]["fileName"] == [
         "GEMINI.md",
         "AGENTS.md",
     ]
@@ -266,58 +268,68 @@ def test_gemini_context_filename_absent_and_listed(run: Run) -> None:
 
 def test_gemini_context_already_lists_agents_md(run: Run) -> None:
     gemini_settings().parent.mkdir(parents=True)
-    gemini_settings().write_text(json.dumps({"context": {"fileName": ["AGENTS.md"]}}))
+    gemini_settings().write_text(
+        json.dumps({"context": {"fileName": ["AGENTS.md"]}}), encoding="utf-8"
+    )
     assert run("install", "--agent", "gemini").exit_code == 0
-    assert json.loads(gemini_settings().read_text())["context"]["fileName"] == ["AGENTS.md"]
+    assert json.loads(gemini_settings().read_text(encoding="utf-8"))["context"]["fileName"] == [
+        "AGENTS.md"
+    ]
     assert run("uninstall", "--agent", "gemini").exit_code == 0  # not ours: stays
-    assert json.loads(gemini_settings().read_text())["context"]["fileName"] == ["AGENTS.md"]
+    assert json.loads(gemini_settings().read_text(encoding="utf-8"))["context"]["fileName"] == [
+        "AGENTS.md"
+    ]
 
 
 def test_gemini_user_removed_agents_md_stays_removed(run: Run) -> None:
     assert run("install", "--agent", "gemini").exit_code == 0
-    data = json.loads(gemini_settings().read_text())
+    data = json.loads(gemini_settings().read_text(encoding="utf-8"))
     data["context"]["fileName"] = ["GEMINI.md"]
-    gemini_settings().write_text(json.dumps(data))
+    gemini_settings().write_text(json.dumps(data), encoding="utf-8")
     assert run("install", "--agent", "gemini").exit_code == 0
-    assert json.loads(gemini_settings().read_text())["context"]["fileName"] == ["GEMINI.md"]
+    assert json.loads(gemini_settings().read_text(encoding="utf-8"))["context"]["fileName"] == [
+        "GEMINI.md"
+    ]
 
 
 def test_gemini_commands_not_ours_are_skipped(run: Run) -> None:
     mine = paths.gemini_dir() / "commands" / "checkin.toml"
     mine.parent.mkdir(parents=True)
-    mine.write_text('prompt = "mine"\n')
+    mine.write_text('prompt = "mine"\n', encoding="utf-8")
     r = run("install", "--agent", "gemini")
     assert r.exit_code == 0
-    assert mine.read_text() == 'prompt = "mine"\n'
+    assert mine.read_text(encoding="utf-8") == 'prompt = "mine"\n'
     assert "not managed by sqr" in " ".join(r.stdout.split())
     assert (paths.gemini_dir() / "commands" / "checkout.toml").exists()
     run("uninstall", "--agent", "gemini")
-    assert mine.read_text() == 'prompt = "mine"\n'
+    assert mine.read_text(encoding="utf-8") == 'prompt = "mine"\n'
 
 
 def test_gemini_invalid_settings_changes_nothing(run: Run, home: Path) -> None:
     gemini_settings().parent.mkdir(parents=True)
-    gemini_settings().write_text("{ // comment\n}")
+    gemini_settings().write_text("{ // comment\n}", encoding="utf-8")
     r = run("install", "--agent", "gemini")
     assert r.exit_code == 1 and "not valid JSON" in " ".join(r.stderr.split())
-    assert gemini_settings().read_text() == "{ // comment\n}"
+    assert gemini_settings().read_text(encoding="utf-8") == "{ // comment\n}"
 
 
 def test_copilot_file_is_ours_alone(run: Run) -> None:
     foreign = copilot_file()
     foreign.parent.mkdir(parents=True)
-    foreign.write_text('{"version": 1, "hooks": {"sessionStart": [{"bash": "echo hi"}]}}\n')
+    foreign.write_text(
+        '{"version": 1, "hooks": {"sessionStart": [{"bash": "echo hi"}]}}\n', encoding="utf-8"
+    )
     r = run("install", "--agent", "copilot")
     assert r.exit_code == 0
     assert "not managed by sqr" in " ".join(r.stdout.split())
-    assert "echo hi" in foreign.read_text()
+    assert "echo hi" in foreign.read_text(encoding="utf-8")
     run("uninstall", "--agent", "copilot")
-    assert "echo hi" in foreign.read_text()
+    assert "echo hi" in foreign.read_text(encoding="utf-8")
 
 
 def test_copilot_hook_fields(run: Run, fake_sqr: Path) -> None:
     assert run("install", "--agent", "copilot").exit_code == 0
-    data = json.loads(copilot_file().read_text())
+    data = json.loads(copilot_file().read_text(encoding="utf-8"))
     assert data["version"] == 1
     start = data["hooks"]["sessionStart"][0]
     assert start["type"] == "command" and start["timeoutSec"] == 10
@@ -356,17 +368,17 @@ def test_skills_stay_until_neither_codex_nor_copilot_is_set_up(run: Run) -> None
 def test_foreign_skill_is_not_overwritten(run: Run) -> None:
     mine = skills.skill_file("checkin")
     mine.parent.mkdir(parents=True)
-    mine.write_text("---\nname: checkin\n---\nmy own\n")
+    mine.write_text("---\nname: checkin\n---\nmy own\n", encoding="utf-8")
     r = run("install", "--agent", "codex")
     assert r.exit_code == 0 and "not managed by sqr" in " ".join(r.stdout.split())
-    assert mine.read_text().endswith("my own\n")
+    assert mine.read_text(encoding="utf-8").endswith("my own\n")
     assert skills.skill_file("checkout").exists()
 
 
 def test_edited_skill_is_kept_on_uninstall(run: Run) -> None:
     run("install", "--agent", "codex")
     f = skills.skill_file("checkout")
-    f.write_text(f.read_text() + "\nmy addition\n")
+    f.write_text(f.read_text() + "\nmy addition\n", encoding="utf-8")
     r = run("uninstall", "--agent", "codex")
     assert r.exit_code == 0 and "Kept" in r.stdout
     assert f.exists() and not skills.skill_file("checkin").exists()
@@ -377,18 +389,18 @@ def test_edited_skill_is_kept_on_uninstall(run: Run) -> None:
 
 def test_block_replace_in_place_and_remove(tmp_path: Path) -> None:
     f = tmp_path / "R.md"
-    f.write_text("top\n\n<!-- mine -->\n")
+    f.write_text("top\n\n<!-- mine -->\n", encoding="utf-8")
     assert files.apply_block(f, "one\ntwo\n")
-    first = f.read_text()
+    first = f.read_text(encoding="utf-8")
     assert first.startswith("top\n\n<!-- mine -->\n\n" + files.BLOCK_BEGIN)
-    f.write_text(first + "\nafter the block\n")
+    f.write_text(first + "\nafter the block\n", encoding="utf-8")
     assert files.apply_block(f, "new\n")
-    text = f.read_text()
+    text = f.read_text(encoding="utf-8")
     assert "one" not in text and "new" in text and text.endswith("\nafter the block\n")
     assert not files.apply_block(f, "new\n")
     assert files.block_is_current(f, "new\n")
     assert files.remove_block(f)
-    assert f.read_text() == "top\n\n<!-- mine -->\n\nafter the block\n"
+    assert f.read_text(encoding="utf-8") == "top\n\n<!-- mine -->\n\nafter the block\n"
 
 
 def test_block_only_file_is_deleted(tmp_path: Path) -> None:
@@ -402,10 +414,10 @@ def test_block_only_file_is_deleted(tmp_path: Path) -> None:
 def test_block_roundtrip_is_exact(tmp_path: Path) -> None:
     for original in ("a\n", "a\n\n", "", "a\nb\n\nc\n"):
         f = tmp_path / "R.md"
-        f.write_text(original)
+        f.write_text(original, encoding="utf-8")
         files.apply_block(f, "x")
         files.remove_block(f)
-        assert (f.read_text() if f.exists() else "") == original
+        assert (f.read_text(encoding="utf-8") if f.exists() else "") == original
 
 
 # --- the chooser ---
@@ -535,16 +547,16 @@ def test_refresh_only_touches_agents_that_are_set_up(run: Run) -> None:
 def test_refresh_rewrites_codex_and_repeats_the_trust_note(run: Run, fake_sqr: Path) -> None:
     run("install", "--agent", "codex")
     f = codex_dir() / "hooks.json"
-    data = json.loads(f.read_text())
+    data = json.loads(f.read_text(encoding="utf-8"))
     data["hooks"]["SessionStart"][0]["hooks"][0]["command"] = "sqr hook session-start"
-    f.write_text(json.dumps(data))
+    f.write_text(json.dumps(data), encoding="utf-8")
     assert codex.ADAPTER.is_outdated()
     r = run("install", "--refresh")
     assert "Codex: hooks, commands and instructions updated." in r.stdout
     assert "trust the changed sqr hooks again" in " ".join(r.stdout.split())
-    assert json.loads(f.read_text())["hooks"]["SessionStart"][0]["hooks"][0]["command"] == (
-        f"{fake_sqr} hook session-start --agent codex"
-    )
+    assert json.loads(f.read_text(encoding="utf-8"))["hooks"]["SessionStart"][0]["hooks"][0][
+        "command"
+    ] == (f"{fake_sqr} hook session-start --agent codex")
     assert not codex.ADAPTER.is_outdated()
 
 
@@ -553,11 +565,13 @@ def test_outdated_when_a_rules_block_or_command_changed(run: Run) -> None:
     for adapter in (codex.ADAPTER, gemini.ADAPTER, copilot.ADAPTER):
         assert not adapter.is_outdated()
     rules = codex_dir() / "AGENTS.md"
-    rules.write_text(rules.read_text().replace("sqr context", "sqr nothing"))
+    rules.write_text(rules.read_text().replace("sqr context", "sqr nothing"), encoding="utf-8")
     assert codex.ADAPTER.is_outdated()
     (paths.gemini_dir() / "commands" / "checkout.toml").unlink()
     assert gemini.ADAPTER.is_outdated()
-    copilot_file().write_text(copilot_file().read_text().replace("timeoutSec", "timeout"))
+    copilot_file().write_text(
+        copilot_file().read_text().replace("timeoutSec", "timeout"), encoding="utf-8"
+    )
     assert copilot.ADAPTER.is_outdated()
     run("install", "--refresh")
     assert not any(a.is_outdated() for a in (codex.ADAPTER, gemini.ADAPTER, copilot.ADAPTER))
@@ -565,7 +579,7 @@ def test_outdated_when_a_rules_block_or_command_changed(run: Run) -> None:
 
 def test_is_outdated_never_raises_on_junk() -> None:
     codex_dir().mkdir(parents=True)
-    (codex_dir() / "hooks.json").write_text("{nope")
+    (codex_dir() / "hooks.json").write_text("{nope", encoding="utf-8")
     assert codex.ADAPTER.is_outdated() is False
     assert codex.ADAPTER.is_installed() is False
 
@@ -595,14 +609,16 @@ def test_agents_md_command_add_refresh_remove(
 ) -> None:
     linked("maths")
     target = home / "AGENTS.md"
-    target.write_text("# Project\n\nOwn text.\n")
+    target.write_text("# Project\n\nOwn text.\n", encoding="utf-8")
     r = run("agents-md")
     assert r.exit_code == 0 and "written" in r.stdout
-    assert target.read_text().startswith("# Project\n\nOwn text.\n\n" + files.BLOCK_BEGIN)
+    assert target.read_text(encoding="utf-8").startswith(
+        "# Project\n\nOwn text.\n\n" + files.BLOCK_BEGIN
+    )
     assert "sqr instructions" not in run("agents-md").stdout
     assert "already up to date" in run("agents-md").stdout
     assert run("agents-md", "--remove").exit_code == 0
-    assert target.read_text() == "# Project\n\nOwn text.\n"
+    assert target.read_text(encoding="utf-8") == "# Project\n\nOwn text.\n"
     assert "Nothing to remove" in run("agents-md", "--remove").stdout
 
 
@@ -710,9 +726,9 @@ def test_codex_windows_install_writes_command_windows(
 ) -> None:
     windows("C:\\x\\sqr.exe")
     run("install", "--agent", "codex")
-    entry = json.loads((codex_dir() / "hooks.json").read_text())["hooks"]["SessionEnd"][0]["hooks"][
-        0
-    ]
+    entry = json.loads((codex_dir() / "hooks.json").read_text(encoding="utf-8"))["hooks"][
+        "SessionEnd"
+    ][0]["hooks"][0]
     assert (
         entry["commandWindows"] == entry["command"] == "C:/x/sqr.exe hook session-end --agent codex"
     )
@@ -754,13 +770,13 @@ def test_refresh_moves_claude_hooks_to_the_agent_form(run: Run, fake_sqr: Path) 
             ]
         }
     }
-    settings.write_text(json.dumps(old))
+    settings.write_text(json.dumps(old), encoding="utf-8")
     assert install.is_outdated()
     r = run("install", "--refresh")
     assert r.exit_code == 0
     cmds = [
         h["command"]
-        for groups in json.loads(settings.read_text())["hooks"].values()
+        for groups in json.loads(settings.read_text(encoding="utf-8"))["hooks"].values()
         for g in groups
         for h in g["hooks"]
     ]

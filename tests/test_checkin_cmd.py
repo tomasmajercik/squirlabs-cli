@@ -718,7 +718,7 @@ def install_checkin_command() -> None:
 
     target = paths.claude_dir() / "commands" / "checkin.md"
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text("x")
+    target.write_text("x", encoding="utf-8")
 
 
 def test_open_default_is_the_newest_in_the_project_folder(
@@ -740,7 +740,7 @@ def test_open_hash_uses_start_cwd_when_it_is_linked_to_the_project(
     install_checkin_command()
     proj = tmp_path / "proj"
     proj.mkdir()
-    (proj / ".sqr").write_text('project = "maths"\n')
+    (proj / ".sqr").write_text('project = "maths"\n', encoding="utf-8")
     mock_ref(respx_mock, "a1b2c3d", 200, ctx("a1b2c3d", start_cwd=str(proj)))
     r = run("checkin", "-p", "maths", "a1b2c3d", "--open")
     assert r.exit_code == 0, r.stderr
@@ -753,7 +753,7 @@ def test_open_start_cwd_linked_to_another_project_is_refused(
     install_checkin_command()
     other = tmp_path / "other"
     other.mkdir()
-    (other / ".sqr").write_text('project = "history"\n')
+    (other / ".sqr").write_text('project = "history"\n', encoding="utf-8")
     mock_ref(respx_mock, "a1b2c3d", 200, ctx("a1b2c3d", start_cwd=str(other)))
     r = run("checkin", "-p", "maths", "a1b2c3d", "--open")
     assert r.exit_code == 1 and "Can't tell which folder" in r.stderr and not launched

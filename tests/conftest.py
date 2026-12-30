@@ -18,6 +18,7 @@ import pytest
 # GitHub Actions sets GITHUB_ACTIONS (and CI) which makes Typer force Rich terminal and colour
 # output, so `--help` text gets ANSI codes and asserts like `"--top-goal" in help` fail. Typer
 # reads these when it is imported, so fix the environment before the import below.
+_ON_GITHUB = os.environ.get("GITHUB_ACTIONS") == "true"
 for _var in ("GITHUB_ACTIONS", "FORCE_COLOR", "PY_COLORS", "TERMINAL_WIDTH"):
     os.environ.pop(_var, None)
 os.environ["NO_COLOR"] = "1"
@@ -87,9 +88,10 @@ def fake_sqr(home: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     tests do not depend on the machine."""
     from sqr import install
 
-    exe = home.parent / "bin" / "sqr"
+    name = "sqr.exe" if sys.platform == "win32" else "sqr"  # which() needs .exe on Windows
+    exe = home.parent / "bin" / name
     exe.parent.mkdir(exist_ok=True)
-    exe.write_text("#!/bin/sh\n")
+    exe.write_text("#!/bin/sh\n", encoding="utf-8")
     exe.chmod(0o755)  # executable, so a hook process finds it with shutil.which too
     monkeypatch.setattr(install, "sqr_path", lambda: str(exe))
     return exe
@@ -112,7 +114,7 @@ def fresh_install(home: Path) -> None:
 @pytest.fixture
 def linked(home: Path) -> Callable[[str], None]:
     def _link(slug: str) -> None:
-        (Path.cwd() / ".sqr").write_text(f'project = "{slug}"\n')
+        (Path.cwd() / ".sqr").write_text(f'project = "{slug}"\n', encoding="utf-8")
 
     return _link
 
@@ -149,3 +151,35 @@ def file_mode(path: Path) -> int:
     if sys.platform == "win32":
         return 0o600
     return path.stat().st_mode & 0o777
+
+
+# --- CI annotations -------------------------------------------------------------------------
+# The Actions job log needs a login, but check-run annotations are public. On GitHub Actions
+# every failed test becomes an `::error` annotation (test id + the last lines of the message),
+# plus one summary annotation that lists all failed ids. Does nothing anywhere else.
+
+_FAILED: list[str] = []
+
+
+def _esc(text: str) -> str:
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def pytest_runtest_logreport(report: pytest.TestReport) -> None:
+    if not _ON_GITHUB or not report.failed:
+        return
+    _FAILED.append(f"{report.nodeid} ({report.when})")
+    file, line, _ = report.location
+    longrepr = report.longreprtext.strip().splitlines()
+    detail = "\n".join(longrepr[-12:])
+    title = _esc(f"{report.nodeid} ({report.when})")
+    where = f"file=tests/{Path(file).name},line={(line or 0) + 1}"
+    sys.__stdout__.write(f"\n::error {where},title={title}::{_esc(detail)}\n")  # type: ignore[union-attr]
+    sys.__stdout__.flush()  # type: ignore[union-attr]
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    if _ON_GITHUB and _FAILED:
+        msg = _esc(f"{len(_FAILED)} failed: " + "; ".join(_FAILED))
+        sys.__stdout__.write(f"\n::error title=pytest failures::{msg}\n")  # type: ignore[union-attr]
+        sys.__stdout__.flush()  # type: ignore[union-attr]

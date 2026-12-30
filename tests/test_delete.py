@@ -137,7 +137,9 @@ def test_project_rm_needs_the_slug_typed(
     assert r.exit_code == 0, r.stderr
     assert route.called and "Deleted project 'maths'." in r.stdout
     assert "sqr init" in r.stdout  # this folder was linked to it
-    assert (Path.cwd() / ".sqr").read_text() == 'project = "maths"\n'  # left as it is
+    assert (Path.cwd() / ".sqr").read_text(
+        encoding="utf-8"
+    ) == 'project = "maths"\n'  # left as it is
 
 
 def test_project_rm_yes_and_not_linked(
@@ -228,7 +230,7 @@ def test_init_relinks_a_folder_of_a_deleted_project(
     respx_mock.post(f"{API_URL}/projects/maths/linked").mock(return_value=httpx.Response(200))
     r = run("init", "--space", "School", "--project", "maths", "-y")
     assert r.exit_code == 0, r.stdout + r.stderr
-    assert (Path.cwd() / ".sqr").read_text() == 'project = "maths"\n'
+    assert (Path.cwd() / ".sqr").read_text(encoding="utf-8") == 'project = "maths"\n'
     created = [c for c in respx_mock.calls if c.request.method == "POST"]
     assert json.loads(created[0].request.content)["slug"] == "maths"
 
@@ -268,9 +270,11 @@ def test_hooks_are_silent_for_a_deleted_project(home: Path, name: str) -> None:
         point_config(url)
         folder = home / "maths"
         folder.mkdir()
-        (folder / ".sqr").write_text('project = "maths"\n')
+        (folder / ".sqr").write_text('project = "maths"\n', encoding="utf-8")
         paths.cache_dir().mkdir(parents=True)
-        (paths.cache_dir() / "maths.md").write_text(BRIEF)  # a cached brief of the old project
+        (paths.cache_dir() / "maths.md").write_text(
+            BRIEF, encoding="utf-8"
+        )  # a cached brief of the old project
         proc, _ = hook(name, payload(folder, prompt="hello"), home)
         assert proc.returncode == 0
         assert proc.stdout == "" or name == "pre-compact", proc.stdout
@@ -299,7 +303,7 @@ def test_pre_compact_is_silent_after_the_hooks_saw_the_project_gone(home: Path) 
         point_config(url)
         folder = home / "maths"
         folder.mkdir()
-        (folder / ".sqr").write_text('project = "maths"\n')
+        (folder / ".sqr").write_text('project = "maths"\n', encoding="utf-8")
         assert hook("session-start", payload(folder), home)[0].stdout == ""
         assert (paths.cache_dir() / "maths.gone").exists()
         proc, _ = hook("pre-compact", payload(folder), home)

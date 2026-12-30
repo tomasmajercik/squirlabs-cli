@@ -58,7 +58,7 @@ def test_add_no_project_file_and_refusals(
     respx_mock: respx.MockRouter, run: Run, home: Path
 ) -> None:
     post = respx_mock.post(f"{API_URL}/library").respond(201, json=item(7, projects=[]))
-    (home / "r.md").write_text("From file\n")
+    (home / "r.md").write_text("From file\n", encoding="utf-8")
     r = run("library", "add", "rule", "--title", "T", "--file", "r.md", "--no-project")
     assert r.exit_code == 0, r.stderr
     assert "applies to no project yet" in r.stdout
@@ -162,14 +162,14 @@ def test_os_name_linux_and_proc_version(monkeypatch: pytest.MonkeyPatch, tmp_pat
     monkeypatch.setattr("platform.release", lambda: "6.1.0-generic")
     real_open = open
     proc = tmp_path / "version"
-    proc.write_text("Linux version 6.1 (gcc) #1 SMP Ubuntu")
+    proc.write_text("Linux version 6.1 (gcc) #1 SMP Ubuntu", encoding="utf-8")
 
     def fake_open(path: Any, *a: Any, **k: Any) -> Any:
         return real_open(proc if path == "/proc/version" else path, *a, **k)
 
     monkeypatch.setattr("builtins.open", fake_open)
     assert activity.os_name() == "linux"
-    proc.write_text("Linux version 5.15 microsoft-standard-WSL2")
+    proc.write_text("Linux version 5.15 microsoft-standard-WSL2", encoding="utf-8")
     assert activity.os_name() == "wsl"
 
 
@@ -230,7 +230,7 @@ def test_propose_rule_change(
     )
     post = respx_mock.post(f"{API_URL}/projects/maths/proposals").respond(201, json={"id": 8})
     f = tmp_path / "r.md"
-    f.write_text("New text\n")
+    f.write_text("New text\n", encoding="utf-8")
     r = run("propose", "rule-change", "3", "--body-file", str(f), "--why", "Clearer")
     assert r.exit_code == 0, r.stderr
     sent = json.loads(post.calls.last.request.content)

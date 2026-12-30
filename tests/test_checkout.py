@@ -48,7 +48,7 @@ def test_encode_cwd() -> None:
 def test_find_transcript_prefers_state_unless_newer_jsonl(home: Path) -> None:
     proj = home / "work"
     proj.mkdir()
-    (proj / ".sqr").write_text('project = "p"\n')
+    (proj / ".sqr").write_text('project = "p"\n', encoding="utf-8")
     recorded = write_transcript(home / "elsewhere" / "old.jsonl", [_line("user", "hi")])
     paths.write_json(
         paths.state_path(),
@@ -247,9 +247,9 @@ def test_worker_ok_applies_everything(
             "session_id": SESSION_ID,
         }
     ]
-    prompt = prompt_out.read_text()
+    prompt = prompt_out.read_text(encoding="utf-8")
     assert "3.14 still wrong" in prompt and "work on 3.14" in prompt and "# brief" in prompt
-    assert json.loads(argv_out.read_text()) == [
+    assert json.loads(argv_out.read_text(encoding="utf-8")) == [
         "-p",
         "--output-format",
         "json",
@@ -659,7 +659,7 @@ def test_checkout_prunes_old_session_files(
     folder.mkdir(parents=True)
     old, new = folder / "old.json", folder / "new.json"
     for f in (old, new):
-        f.write_text("{}")
+        f.write_text("{}", encoding="utf-8")
     t = time.time() - 61 * 86400
     os.utime(old, (t, t))
     assert run("checkout", "--stdin", input=GOOD).exit_code == 0

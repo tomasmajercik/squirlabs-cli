@@ -16,7 +16,7 @@ from tests.conftest import API_URL
 
 def _lines() -> list[dict]:
     p = activity.activity_path()
-    return [json.loads(x) for x in p.read_text().splitlines()] if p.exists() else []
+    return [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()] if p.exists() else []
 
 
 def test_record_line_shape_and_mode() -> None:
@@ -126,7 +126,7 @@ def test_run_app_ok_and_exception_class(monkeypatch: pytest.MonkeyPatch) -> None
     with pytest.raises(ValueError):
         activity.run_app(a, ["hello"])
     assert _lines()[-1]["error_code"] == "ValueError"
-    assert "secret" not in activity.activity_path().read_text()
+    assert "secret" not in activity.activity_path().read_text(encoding="utf-8")
 
 
 def test_internal_workers_not_recorded(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -241,7 +241,7 @@ def test_hook_exception_is_recorded_and_swallowed(monkeypatch: pytest.MonkeyPatc
     assert hooks.run_hook("session-end") == 0
     (line,) = _lines()
     assert line["action"] == "hook:session-end" and line["error_code"] == "RuntimeError"
-    assert "secret" not in activity.activity_path().read_text()
+    assert "secret" not in activity.activity_path().read_text(encoding="utf-8")
 
 
 def test_api_sends_client_header(respx_mock, logged_in) -> None:

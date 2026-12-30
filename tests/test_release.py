@@ -130,7 +130,7 @@ def test_console_url_follows_env_flag() -> None:
 
 
 def test_console_url_unreadable_config_is_prod(monkeypatch: pytest.MonkeyPatch) -> None:
-    config.config_path().write_text("this is [not toml")
+    config.config_path().write_text("this is [not toml", encoding="utf-8")
     assert config.console_url() == PROD_CONSOLE
     monkeypatch.setenv("SQR_ENV", "local")
     assert config.console_url() == LOCAL_CONSOLE
@@ -247,6 +247,7 @@ def test_hook_fast_path_skips_version_machinery(tmp_path: Path) -> None:
         [sys.executable, "-c", code],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=30,
         env={**os.environ, "HOME": str(tmp_path), "SQR_HEADLESS": "1"},
     )

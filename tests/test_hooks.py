@@ -104,6 +104,7 @@ def hook(
         input=stdin,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         env=full,
         cwd=home,
         timeout=20,
@@ -126,7 +127,7 @@ def payload(cwd: Path, **extra: str) -> str:
 def project(home: Path) -> Path:
     folder = home / "maths"
     folder.mkdir()
-    (folder / ".sqr").write_text('project = "maths"\n')
+    (folder / ".sqr").write_text('project = "maths"\n', encoding="utf-8")
     return folder
 
 
@@ -146,7 +147,7 @@ def test_session_start_prints_brief_and_caches(
     offset = -(time.altzone if time.localtime().tm_isdst > 0 else time.timezone) // 60
     assert server.hits == [f"/projects/maths/context?today={today}&utc_offset={offset}"]
     assert server.api_levels == ["2"]
-    assert (paths.cache_dir() / "maths.md").read_text() == BRIEF
+    assert (paths.cache_dir() / "maths.md").read_text(encoding="utf-8") == BRIEF
     entry = state()[str(project.resolve())]
     assert entry["transcript_path"] == "/t/s1.jsonl" and entry["started_at"]
 
@@ -162,7 +163,7 @@ def test_session_start_keeps_ended_at(home: Path, project: Path) -> None:
 def test_server_down_uses_cache(home: Path, project: Path) -> None:
     point_config("http://127.0.0.1:1")
     paths.cache_dir().mkdir(parents=True)
-    (paths.cache_dir() / "maths.md").write_text(BRIEF)
+    (paths.cache_dir() / "maths.md").write_text(BRIEF, encoding="utf-8")
     proc, _ = hook("session-start", payload(project), home)
     assert proc.returncode == 0
     first, _, rest = proc.stdout.partition("\n")
@@ -186,7 +187,7 @@ def test_slow_server_returns_cached_quickly(
 ) -> None:
     point_config(serve(delay=5).url)
     paths.cache_dir().mkdir(parents=True)
-    (paths.cache_dir() / "maths.md").write_text(BRIEF)
+    (paths.cache_dir() / "maths.md").write_text(BRIEF, encoding="utf-8")
     proc, took = hook("session-start", payload(project), home)
     assert took < 2.5, took
     assert "cached brief" in proc.stdout and BRIEF in proc.stdout
@@ -222,7 +223,7 @@ def test_garbage_stdin(home: Path, stdin: str) -> None:
 def test_malformed_link_is_silent(home: Path) -> None:
     folder = home / "bad"
     folder.mkdir()
-    (folder / ".sqr").write_text("this is = = not toml\n")
+    (folder / ".sqr").write_text("this is = = not toml\n", encoding="utf-8")
     for name in ("session-start", "pre-compact", "session-end"):
         proc, _ = hook(name, payload(folder), home)
         assert (proc.returncode, proc.stdout) == (0, "")
@@ -253,7 +254,7 @@ def test_session_end_uses_hook_cwd_not_process_cwd(home: Path, project: Path) ->
 
 def test_pre_compact_instruction(home: Path, project: Path) -> None:
     paths.cache_dir().mkdir(parents=True)
-    (paths.cache_dir() / "maths.md").write_text(BRIEF)
+    (paths.cache_dir() / "maths.md").write_text(BRIEF, encoding="utf-8")
     proc, _ = hook("pre-compact", payload(project), home)
     lines = proc.stdout.splitlines()
     assert proc.returncode == 0 and 0 < len(lines) <= 5
@@ -288,7 +289,7 @@ def test_session_start_startup_sets_title(
     assert out["hookEventName"] == "SessionStart"
     assert out["additionalContext"] == BRIEF
     assert out["sessionTitle"] == TITLE
-    assert (paths.cache_dir() / "maths.title").read_text() == TITLE
+    assert (paths.cache_dir() / "maths.title").read_text(encoding="utf-8") == TITLE
 
 
 def test_session_start_keeps_plain_text_otherwise(
@@ -332,7 +333,7 @@ def test_user_prompt_submit_silent_unlinked_headless_and_uncached(
     proc, _ = hook("user-prompt-submit", payload(project, prompt="/checkin"), home)
     assert (proc.returncode, proc.stdout) == (0, "")  # no cached title
     paths.cache_dir().mkdir(parents=True, exist_ok=True)
-    (paths.cache_dir() / "maths.title").write_text(TITLE)
+    (paths.cache_dir() / "maths.title").write_text(TITLE, encoding="utf-8")
     proc, _ = hook(
         "user-prompt-submit", payload(project, prompt="/checkin"), home, SQR_HEADLESS="1"
     )
@@ -344,7 +345,7 @@ def _outdated_install(home: Path) -> None:
 
     cmds = home / ".claude" / "commands"
     cmds.mkdir(parents=True)
-    (cmds / "checkin.md").write_text(f"{install.MARKER}\nold\n")
+    (cmds / "checkin.md").write_text(f"{install.MARKER}\nold\n", encoding="utf-8")
 
 
 def test_session_start_hint_only_when_outdated(
@@ -463,14 +464,14 @@ def sqr_script(folder: Path) -> list[str]:
     """A file named `sqr` that runs the real entry point, like the console script does."""
     folder.mkdir(parents=True, exist_ok=True)
     script = folder / "sqr"
-    script.write_text("from sqr.entry import run\nrun()\n")
+    script.write_text("from sqr.entry import run\nrun()\n", encoding="utf-8")
     return [sys.executable, str(script)]
 
 
 def test_env_file_gets_path_once(home: Path, project: Path, tmp_path: Path) -> None:
     point_config("http://127.0.0.1:1")
     env_file = tmp_path / "claude-env.sh"
-    env_file.write_text("export FOO=1")  # no trailing newline
+    env_file.write_text("export FOO=1", encoding="utf-8")  # no trailing newline
     launcher = sqr_script(tmp_path / "tools" / "bin")
     for _ in range(2):
         start(
@@ -481,7 +482,7 @@ def test_env_file_gets_path_once(home: Path, project: Path, tmp_path: Path) -> N
             CLAUDE_ENV_FILE=str(env_file),
             PATH=str(Path(sys.executable).parent),
         )
-    lines = env_file.read_text().splitlines()
+    lines = env_file.read_text(encoding="utf-8").splitlines()
     exports = [ln for ln in lines if ln.startswith("export PATH=")]
     assert lines[0] == "export FOO=1" and len(exports) == 1
     assert hooks._bash_path(str(tmp_path / "tools" / "bin")) in exports[0] and exports[0].endswith(
@@ -510,7 +511,9 @@ def test_env_file_untouched_when_sqr_folder_is_on_path(
 def test_hooks_survive_broken_session_store(home: Path, project: Path, tmp_path: Path) -> None:
     point_config("http://127.0.0.1:1")
     (home / ".config" / "sqr").mkdir(parents=True, exist_ok=True)
-    (home / ".config" / "sqr" / "claude-sessions").write_text("a file, not a folder")
+    (home / ".config" / "sqr" / "claude-sessions").write_text(
+        "a file, not a folder", encoding="utf-8"
+    )
     for name in ("session-start", "session-end", "pre-compact", "user-prompt-submit"):
         proc, _ = hook(
             name,
@@ -599,7 +602,7 @@ def test_extra_hooks_use_the_cache_when_the_server_is_down(home: Path, project: 
     brief = big_brief(25000)
     point_config("http://127.0.0.1:1")
     paths.cache_dir().mkdir(parents=True)
-    (paths.cache_dir() / "maths.md").write_text(brief)
+    (paths.cache_dir() / "maths.md").write_text(brief, encoding="utf-8")
     outs = run_all(home, project)
     first = strip_header(outs[0], 1, 3)
     assert first.startswith("(sqr: server unreachable")
@@ -646,7 +649,7 @@ def test_slow_server_keeps_every_part_near_two_seconds(
 ) -> None:
     point_config(serve(delay=5).url)
     paths.cache_dir().mkdir(parents=True)
-    (paths.cache_dir() / "maths.md").write_text(big_brief(12000))
+    (paths.cache_dir() / "maths.md").write_text(big_brief(12000), encoding="utf-8")
     for name in NAMES[:2]:
         proc, took = hook(name, payload(project), home)
         assert proc.returncode == 0 and proc.stdout
@@ -710,7 +713,7 @@ def test_split_brief_unit() -> None:
 def test_pre_compact_takes_the_last_heading_not_one_in_a_rule(home: Path, project: Path) -> None:
     paths.cache_dir().mkdir(parents=True)
     rule = "## Rules (always follow these)\n\n### Mine (rule 1)\n## Top goal\nWRONG from a rule\n\n"
-    (paths.cache_dir() / "maths.md").write_text(rule + BRIEF)
+    (paths.cache_dir() / "maths.md").write_text(rule + BRIEF, encoding="utf-8")
     proc, _ = hook("pre-compact", payload(project), home)
     assert "Top goal: Pass the final" in proc.stdout
     assert "WRONG" not in proc.stdout

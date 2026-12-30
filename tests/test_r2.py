@@ -202,7 +202,7 @@ def test_older_server_keeps_the_text_and_says_so(
     assert "The server is older than this sqr" in r.stderr
     assert "Nothing was saved to the server" in r.stderr
     (kept,) = unsaved_files()
-    assert kept.read_text() == GOOD
+    assert kept.read_text(encoding="utf-8") == GOOD
     if sys.platform != "win32":  # Windows has no 600 mode
         assert stat.S_IMODE(kept.stat().st_mode) == 0o600
     assert str(kept) in r.stderr.replace("\n", "")
@@ -219,7 +219,7 @@ def test_unreachable_server_keeps_the_text_too(
     assert r.exit_code == 1
     assert "Can't reach the server" in r.stderr and "Nothing was saved" in r.stderr
     (kept,) = unsaved_files()
-    assert kept.read_text() == GOOD
+    assert kept.read_text(encoding="utf-8") == GOOD
 
 
 def test_a_good_save_leaves_no_file(
@@ -365,7 +365,7 @@ def test_propose_edit_text_needs_text_and_a_real_number(
     assert "empty" in run("propose", "edit-text", "1", input="\n").stderr
     r = run("propose", "edit-text", "9", input="x")
     assert r.exit_code == 1 and "No rule or orchestration number 9" in r.stderr
-    (home / "t.md").write_text("From file\n")
+    (home / "t.md").write_text("From file\n", encoding="utf-8")
     patch = respx_mock.patch(f"{API_URL}/library/101").respond(200, json=item(1))
     assert run("propose", "edit-text", "1", "--file", "t.md").exit_code == 0
     assert json.loads(patch.calls.last.request.content)["body_md"] == "From file"

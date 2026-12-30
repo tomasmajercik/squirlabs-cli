@@ -45,7 +45,7 @@ def test_login_stores_credentials_privately(
         "own-1",
     )
     assert prof.api_url == API_URL
-    cfg_text = config.config_path().read_text()
+    cfg_text = config.config_path().read_text(encoding="utf-8")
     assert "tok-1" not in cfg_text
     assert "own-1" not in cfg_text
     assert tomllib.loads(cfg_text)["profiles"]["local"]["api_url"] == API_URL
@@ -148,7 +148,7 @@ def test_init_non_interactive_creates_space_and_project(
         "slug": "maths",
         "name": "Maths",
     }
-    assert tomllib.loads((home / ".sqr").read_text()) == {"project": "maths"}
+    assert tomllib.loads((home / ".sqr").read_text(encoding="utf-8")) == {"project": "maths"}
     assert "sqr --as-me goal --edit" in result.stdout
     assert proj_route.calls.last.request.headers["Authorization"] == f"Bearer {AGENT_TOKEN}"
 
@@ -172,7 +172,7 @@ def test_init_interactive_links_existing_project(
     result = run("init", input="maths\ny\n")
     assert result.exit_code == 0, result.stderr
     assert "already exists; linking" in result.stdout
-    assert tomllib.loads((home / ".sqr").read_text()) == {"project": "maths"}
+    assert tomllib.loads((home / ".sqr").read_text(encoding="utf-8")) == {"project": "maths"}
 
 
 @pytest.mark.usefixtures("logged_in")
@@ -188,7 +188,7 @@ def test_init_asks_before_overwriting(
     result = run("init", "--space", "School", "--project", "maths", input="n\n")
     assert result.exit_code == 0
     assert "already linked" in result.stdout
-    assert (home / ".sqr").read_text() == 'project = "old"\n'
+    assert (home / ".sqr").read_text(encoding="utf-8") == 'project = "old"\n'
     assert not respx_mock.calls
 
 
@@ -206,7 +206,7 @@ def test_init_force_overwrites(
     respx_mock.get(f"{API_URL}/projects").mock(return_value=httpx.Response(200, json=[]))
     result = run("init", "--space", "School", "--project", "maths", "--force")
     assert result.exit_code == 0, result.stderr
-    assert tomllib.loads((home / ".sqr").read_text()) == {"project": "maths"}
+    assert tomllib.loads((home / ".sqr").read_text(encoding="utf-8")) == {"project": "maths"}
 
 
 @pytest.mark.usefixtures("logged_in")

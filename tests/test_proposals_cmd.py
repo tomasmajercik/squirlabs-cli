@@ -52,7 +52,7 @@ def test_rewrite_goal_stdin_and_file(
     r = run("propose", "rewrite-goal", "--text", "-", "--why", "w", input="From stdin\n")
     assert r.exit_code == 0, r.stderr
     assert json.loads(route.calls.last.request.content)["payload"] == {"top_goal_md": "From stdin"}
-    (home / "goal.md").write_text("From file\n")
+    (home / "goal.md").write_text("From file\n", encoding="utf-8")
     r = run("propose", "rewrite-goal", "--file", "goal.md", "--why", "w", "--session", "9")
     assert r.exit_code == 0, r.stderr
     body = json.loads(route.calls.last.request.content)

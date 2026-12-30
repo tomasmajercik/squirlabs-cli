@@ -65,7 +65,7 @@ def test_users_own_network_profile_is_ok(tmp_path: Path) -> None:
     text = 'default_permissions = "mine"\n[permissions.mine.network]\nenabled = true\n'
     f = cfg(tmp_path, text)
     assert cc.status(f).kind == "ok"
-    assert cc.apply(f) and f.read_text() == text
+    assert cc.apply(f) and f.read_text(encoding="utf-8") == text
 
 
 def test_other_profile_without_network_is_left_alone(tmp_path: Path) -> None:
@@ -73,30 +73,30 @@ def test_other_profile_without_network_is_left_alone(tmp_path: Path) -> None:
     f = cfg(tmp_path, text)
     st = cc.status(f)
     assert (st.kind, st.profile) == ("other_profile", "mine")
-    assert not cc.apply(f) and f.read_text() == text
+    assert not cc.apply(f) and f.read_text(encoding="utf-8") == text
 
 
 def test_foreign_sqr_profile_is_a_conflict(tmp_path: Path) -> None:
     text = '[permissions.sqr]\nextends = ":workspace"\n'
     f = cfg(tmp_path, text)
     assert cc.status(f).kind == "conflict"
-    assert not cc.apply(f) and f.read_text() == text
+    assert not cc.apply(f) and f.read_text(encoding="utf-8") == text
     assert not cc.remove(f)
 
 
 def test_invalid_toml_is_unreadable(tmp_path: Path) -> None:
     f = cfg(tmp_path, "this = = broken\n")
     assert cc.status(f).kind == "unreadable"
-    assert not cc.apply(f) and f.read_text() == "this = = broken\n"
+    assert not cc.apply(f) and f.read_text(encoding="utf-8") == "this = = broken\n"
 
 
 def test_block_present_but_line_missing_only_adds_the_line(tmp_path: Path) -> None:
     f = cfg(tmp_path, "[x]\na = 1\n")
     assert cc.apply(f)
-    f.write_text(f.read_text().replace(cc.DEFAULT_LINE + "\n", ""))
+    f.write_text(f.read_text().replace(cc.DEFAULT_LINE + "\n", ""), encoding="utf-8")
     assert cc.status(f).kind == "missing"
     assert cc.apply(f) and cc.status(f).kind == "ok"
-    assert f.read_text().count("[permissions.sqr]") == 1
+    assert f.read_text(encoding="utf-8").count("[permissions.sqr]") == 1
 
 
 def codex_cfg() -> Path:

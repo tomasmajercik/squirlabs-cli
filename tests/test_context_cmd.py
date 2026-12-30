@@ -28,7 +28,7 @@ def test_context_linked(
     assert r.exit_code == 0, r.stderr
     assert r.stdout == BRIEF
     assert route.calls.last.request.headers["Authorization"] == f"Bearer {AGENT_TOKEN}"
-    assert (paths.cache_dir() / "maths.md").read_text() == BRIEF
+    assert (paths.cache_dir() / "maths.md").read_text(encoding="utf-8") == BRIEF
     # the local date decides "overdue"; the API level is sent so the server accepts us
     assert route.calls.last.request.url.params["today"] == time.strftime("%Y-%m-%d")
     assert route.calls.last.request.headers["X-Sqr-Api"] == "2"

@@ -166,7 +166,7 @@ def test_init_no_hint_when_goal_set(run: Run, respx_mock: respx.MockRouter) -> N
 
 @pytest.mark.usefixtures("logged_in")
 def test_board_with_broken_sqr(run: Run, home: Path) -> None:
-    (home / ".sqr").write_text("this is [not toml\n")
+    (home / ".sqr").write_text("this is [not toml\n", encoding="utf-8")
     r = run("board")
     assert r.exit_code == 1
     assert "Invalid .sqr" in r.stderr

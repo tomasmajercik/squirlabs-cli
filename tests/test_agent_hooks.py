@@ -77,6 +77,7 @@ def run_hook(
         input=stdin,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         env=full,
         cwd=home,
         timeout=20,
@@ -250,7 +251,7 @@ def test_junk_stdin_never_breaks_the_session(
 def test_server_down_prints_the_cached_brief_as_json(kind: str, home: Path, project: Path) -> None:
     point_config("http://127.0.0.1:1")
     paths.cache_dir().mkdir(parents=True)
-    (paths.cache_dir() / "maths.md").write_text(BRIEF)
+    (paths.cache_dir() / "maths.md").write_text(BRIEF, encoding="utf-8")
     proc = start(kind, project, home)
     assert proc.returncode == 0
     doc = json.loads(proc.stdout)
@@ -348,7 +349,7 @@ def real_sqr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A real, runnable `sqr` (a script that starts this checkout) for the hook commands."""
     exe = tmp_path / "realbin" / "sqr"
     exe.parent.mkdir()
-    exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" -m sqr "$@"\n')
+    exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" -m sqr "$@"\n', encoding="utf-8")
     exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setattr(install, "sqr_path", lambda: str(exe))
     return exe
@@ -359,6 +360,7 @@ def fake_agent(kind: str, event: str, cwd: Path) -> subprocess.CompletedProcess[
         [sys.executable, str(FAKE_AGENT), kind, event, str(cwd)],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         env={
             **{k: v for k, v in os.environ.items() if k != "SQR_HEADLESS"},
             "PATH": sqr_on_path(),

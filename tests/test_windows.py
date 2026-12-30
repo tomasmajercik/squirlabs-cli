@@ -70,7 +70,7 @@ def test_sqr_path_finds_launcher_without_extension(
     monkeypatch.setattr(install, "sqr_path", REAL_SQR_PATH)
     exe = tmp_path / "winbin" / "sqr.exe"
     exe.parent.mkdir()
-    exe.write_text("")
+    exe.write_text("", encoding="utf-8")
     monkeypatch.setattr(sys, "argv", [str(tmp_path / "winbin" / "sqr"), "install"])
     assert install.sqr_path() == str(exe)
 
@@ -132,6 +132,6 @@ def test_replace_file_retries_a_locked_target(
         real(src, dst)
 
     monkeypatch.setattr(os, "replace", flaky)
-    (tmp_path / "a").write_text("x")
+    (tmp_path / "a").write_text("x", encoding="utf-8")
     paths.replace_file(tmp_path / "a", tmp_path / "b")
-    assert (tmp_path / "b").read_text() == "x" and attempts["n"] == 3
+    assert (tmp_path / "b").read_text(encoding="utf-8") == "x" and attempts["n"] == 3

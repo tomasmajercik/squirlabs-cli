@@ -47,7 +47,13 @@ else:  # copilot
     payload = {"sessionId": SID, "timestamp": 1766484000000, "cwd": cwd, "source": "new"}
 
 proc = subprocess.run(
-    command, shell=True, input=json.dumps(payload), capture_output=True, text=True, cwd=cwd
+    command,
+    shell=True,
+    input=json.dumps(payload),
+    capture_output=True,
+    text=True,
+    encoding="utf-8",
+    cwd=cwd,
 )
 sys.stdout.write(proc.stdout)
 sys.stderr.write(proc.stderr)
