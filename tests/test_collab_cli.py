@@ -703,7 +703,7 @@ def test_init_lists_shared_projects_interactively(
 def test_version() -> None:
     from sqr import __version__
 
-    assert __version__ == "0.3.0"
+    assert __version__ == "0.4.0"
 
 
 def test_task_change_proposal_summary() -> None:
